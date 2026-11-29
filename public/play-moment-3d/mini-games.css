@@ -146,3 +146,22 @@ body.unit-no-movement #stick,body.playing-unit #stamina{display:none!important;}
 #defensePreSnap[hidden]{display:none}
 #defensePreSnap button{min-height:48px;min-width:82px;border:1px solid #9bb5c366;border-radius:10px;background:#142b38ed;color:#f3f5ec;font-size:12px;font-weight:850;touch-action:none}
 #defenseSnapClock{padding:10px;border-radius:8px;background:#081821e8;color:#f4df9b;font-size:13px;font-weight:850;font-variant-numeric:tabular-nums}
+
+#playbook.has-scout-report { grid-template-rows:48px 44px auto minmax(0,1fr) 56px; }
+#playbookScout {
+  margin:0;
+  padding:3px 8px;
+  border-inline-start:2px solid #e6c570;
+  color:#f2dc9f;
+  font-size:clamp(10px, 1.7vw, 13px);
+  line-height:1.25;
+}
+@media (max-height:430px) {
+  #playbook.has-scout-report { grid-template-rows:44px 44px auto minmax(0,1fr) 48px; }
+}
+@media (orientation:landscape) and (max-height:650px) {
+  #playbook.has-scout-report { grid-template-rows:44px auto minmax(0,1fr) 48px; }
+  #playbookScout { grid-column:1/-1; grid-row:2; }
+  #playbook.has-scout-report #playbookGrid { grid-row:3; }
+  #playbook.has-scout-report .playbook-footer { grid-row:4; }
+}

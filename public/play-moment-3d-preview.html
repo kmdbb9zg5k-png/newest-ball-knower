@@ -36,7 +36,7 @@
 #error button{min-height:48px;min-width:180px;border:1px solid #f3d68b;border-radius:10px;background:var(--gold);color:#09121d;font-family:inherit;font-size:14px;font-weight:800;line-height:1.2;padding:12px 20px}
 #error a{min-height:44px;background:transparent;color:#c3ced9;text-decoration:underline;text-underline-offset:4px}
 </style>
-<link rel="stylesheet" href="/play-moment-3d/mini-games.css?v=tackle-drive-61">
+<link rel="stylesheet" href="/play-moment-3d/mini-games.css?v=possession-halftime-1">
 <link rel="stylesheet" href="/play-moment-3d/control-settings.css">
 </head>
 <body>
@@ -55,6 +55,7 @@
  <section id="playbook" aria-labelledby="playbookTitle" hidden>
   <div class="playbook-heading"><div><span class="eyebrow">OFFENSIVE PLAYBOOK</span><h1 id="playbookTitle">CALL YOUR PLAY</h1></div><div class="playbook-filters" role="group" aria-label="Filter plays"><button id="filterAll" aria-pressed="true">ALL</button><button id="filterRun" aria-pressed="false">RUN</button><button id="filterPass" aria-pressed="false">PASS</button><button id="filterRead" aria-pressed="false">READ OPTION</button></div></div>
   <div class="formation-row"><div id="formationTabs" role="group" aria-label="Formation"></div><span id="playCount" aria-live="polite"></span></div>
+  <p id="playbookScout" role="status" hidden></p>
   <div id="playbookGrid" aria-label="Available plays"></div>
   <div class="playbook-footer"><div aria-live="polite"><small id="callType">RUN · SELECTED PLAY</small><strong id="callName">INSIDE ZONE</strong></div><button id="breakHuddle">BREAK HUDDLE <span aria-hidden="true">›</span></button></div>
  </section>
@@ -98,7 +99,7 @@ function reportFieldFailure(){
 window.addEventListener('bk-field-runtime-failed', reportFieldFailure);
 document.getElementById('game').addEventListener('webglcontextlost', reportFieldFailure);
 try {
-  const {start}=await import('/play-moment-3d/game.js?v=legends-exit-confirm-2');
+  const {start}=await import('/play-moment-3d/game.js?v=possession-halftime-1');
   await start();
   if (!fieldFailed) reportArenaField('ready');
 } catch(error) {
