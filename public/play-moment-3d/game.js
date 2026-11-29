@@ -1,5 +1,6 @@
 import {showGameFailure} from './game-failure.js';
 import {rememberOffense,adaptiveDefenseIndex} from './adaptive-defense.js';
+import {inMiniChallenge} from '../mini-challenge-bridge.js';
 import {ATHLETE_ROSTER_SLOTS,gameAthlete as sanitizeGameAthlete,hasStoredGameAccount,readGuestGameAthlete} from './game-athlete.js?v=locker-athlete-2';
 import {readLegendsField,setLegendsStart,reportLegendsResult,finishLegendsGhost} from './legends-field.js';
 import {readGameGearProfile,sanitizeGameGear,gameGearRosterId} from './game-gear.js';
@@ -500,7 +501,7 @@ export async function start(){
  };
  let mini=fullGame?newFullSession():null;
  // Restrict the initial rollout to noncompetitive five-minute games; keep Legends replay rules pinned.
- const adaptiveEnabled=miniConfig?.mode==='five-minute'&&!legends;
+ const adaptiveEnabled=miniConfig?.mode==='five-minute'&&!legends&&!inMiniChallenge();
  let offenseHistory=[];
  function fieldCamera(eye,target){const shot=safeFieldCamera(eye,target);r.camera(shot.eye,shot.target);}
  const r=new Renderer($('game'));
@@ -509,7 +510,7 @@ export async function start(){
  // Keep the detailed mesh/materials while bounding phone pixel and shadow work.
  if(fullGame&&matchMedia('(pointer: coarse)').matches)r.setQuality('balanced');
  const gearProfile=readGameGearProfile(),gearPlayerId=legends?null:gameGearRosterId(gearProfile,miniConfig?.matchup.home),savedGameGear=sanitizeGameGear(gearProfile?.gameGear);
- const fiveMinuteGraphics=miniConfig?.mode==='five-minute'&&!legends;
+ const fiveMinuteGraphics=miniConfig?.mode==='five-minute'&&!legends&&!inMiniChallenge();
  const softenRoster=!legends&&['two-minute','five-minute'].includes(miniConfig?.mode)&&!(params.has('qa')&&params.get('originalRoster')==='1');
  const stadium=makeStadium(r);
  const meshy=fullGame||gameAthlete?createReferenceAthletes(r,{enhancedUniformMaterials:fiveMinuteGraphics,softenRoster,skillPlayerPrototype:miniConfig?.mode==='two-minute'&&softenRoster&&!(params.has('qa')&&params.get('referenceSkills')==='1'),rosterJointPolish:softenRoster&&!(params.has('qa')&&params.get('previousRoster')==='1'),runnerPrototype:fiveMinuteGraphics&&!(params.has('qa')&&params.get('referenceRunner')==='1')&&gameAthlete?.position!=='RB'}):createMeshyAthletes(r);

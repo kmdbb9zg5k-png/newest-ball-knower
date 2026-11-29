@@ -12,7 +12,7 @@ export function adaptiveDefenseIndex(history, drive, level, fallback) {
   const runShare = recent.filter(entry => entry.mode === 'run').length / recent.length;
   const threshold = level === 'all-pro' ? .75 : .8;
   // Down-and-distance and goal-line situations override tendency scouting.
-  if (drive.ball >= 85 || (drive.down >= 3 && drive.toGo <= 2) || (drive.down >= 3 && drive.toGo >= 8)) return fallback;
+  if (drive.ball >= 80 || drive.clock <= 35 || (drive.down >= 3 && (drive.toGo <= 3 || drive.toGo >= 7))) return fallback;
   // Retain the ordinary call periodically so scouting is a tendency, not certainty.
   const snap = Math.max(0, Math.trunc(drive.plays) || 0);
   if (snap % 3 === 2) return fallback;

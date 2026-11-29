@@ -1,6 +1,7 @@
 {
   "version": 1,
   "rulesHash": "a02bce9cdf164589b4e0bf2d5a729432b5c2f7a40795214db9a339bd9e09b859",
+  "compatibleRulesHashes": ["56ae76f67c4eabf07901a162543006f23f7f17975a04bc7c7ddc12ea9f62253d"],
   "seed": 175,
   "traces": [
     {
