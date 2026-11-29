@@ -16,6 +16,34 @@ assert.equal(new Set(state.lineup).size, 25);
 assert.deepEqual(state.lineup.map(id => CARD_BY_ID.get(id)?.position), [...POSITIONS]);
 assert.equal(openStarter(state), state);
 assert.ok(state.lineup.every(id => playerOverall(state, id) <= 80));
+// The 25 cards granted by the original (#623) starter pack in field order.
+const originalLineup = [
+  'solo-jcy-17', 'solo-jcy-21', 'solo-jcy-26', 'solo-jcy-24', 'solo-jcy-20',
+  'solo-jcy-01', 'solo-jcy-05', 'solo-jcy-08', 'bk-001-eli-rodriguez', 'solo-jcy-09',
+  'solo-jcy-14', 'solo-jcy-27', 'solo-jcy-35', 'solo-jcy-33', 'solo-jcy-28',
+  'solo-jcy-36', 'solo-jcy-37', 'solo-jcy-38', 'solo-jcy-42', 'solo-jcy-50',
+  'solo-jcy-43', 'solo-jcy-48', 'solo-jcy-06', 'solo-jcy-52', 'solo-jcy-53',
+];
+const originalGrant = {
+  ...initialLegends(), starterOpened: true, lineup: originalLineup,
+  owned: Object.fromEntries(originalLineup.map(id => [id, { copies: 1, level: 0, clears: 0 }])),
+};
+const restore = (save: unknown) => loadLegends({ getItem: () => JSON.stringify(save) }, 'legends');
+const restoredStarter = restore(originalGrant);
+assert.deepEqual(restoredStarter, state);
+assert.deepEqual(gameSquad(restoredStarter), gameSquad(state));
+assert.deepEqual(restore(restoredStarter), restoredStarter);
+const oldQB = originalLineup[5];
+for (const ambiguous of [
+  { ...originalGrant, coins: 1000, complete: 1 },
+  { ...originalGrant, training: 100 },
+  { ...originalGrant, pack: { position: 'WR', premium: true } },
+  { ...originalGrant, owned: { ...originalGrant.owned, [oldQB]: { copies: 2, level: 0, clears: 0 } } },
+  { ...originalGrant, owned: { ...originalGrant.owned, [oldQB]: { copies: 1, level: 1, clears: 0 } } },
+  { ...originalGrant, owned: { ...originalGrant.owned, [oldQB]: { copies: 1, level: 0, clears: 0, starter: false } } },
+]) {
+  assert.deepEqual(restore(ambiguous), ambiguous);
+}
 const starterSquad = gameSquad(state);
 const bossResult = { homeScore: 23, awayScore: 21, passYards: 30, rushYards: 0, plays: 2 };
 assert.equal(recordClear(state, CAMP_BOSS, bossResult, state.lineup), state);

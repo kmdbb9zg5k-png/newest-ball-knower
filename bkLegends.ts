@@ -137,11 +137,28 @@ export function loadLegends(storage: Pick<Storage, 'getItem'>, key: string): Leg
       Number.isSafeInteger(state.coins) && state.coins >= 0 && Number.isSafeInteger(state.training) && state.training >= 0 &&
       state.owned && Array.isArray(state.chapterClaims) && Array.isArray(state.lineup) &&
       (state.starterOpened ? state.lineup.length === POSITIONS.length && state.lineup.every((id, index) => state.owned[id] && CARD_BY_ID.get(id)?.position === POSITIONS[index]) : state.lineup.length === 0)) {
+      restoreUnplayedStarterOrigins(state);
       if (state.ghostBest && !validGhostDrive(state.ghostBest)) delete state.ghostBest;
       return state;
     }
   } catch { /* A missing or unreadable save starts a new squad. */ }
   return initialLegends();
+}
+// Early v1 saves omitted the origin of every card. Only the untouched starter
+// grant has an identifiable origin; leave saves with any evidence of play alone.
+function restoreUnplayedStarterOrigins(state: LegendsState) {
+  if (state.starterOpened !== true || state.legacyClaimed !== false ||
+      state.complete !== 0 || state.coins !== 0 || state.training !== 0 ||
+      state.chapterClaims.length || state.pack || state.ghostBest || state.bossCleared || state.bossReward ||
+      Object.keys(state.owned).length !== starterIds.length) return;
+  const originalGrant = starterIds.every((id, index) => {
+    const card = state.owned[id];
+    return state.lineup[index] === id && card?.copies === 1 &&
+      card.level === 0 && card.clears === 0 && card.starter === undefined && card.ghostWins === undefined;
+  });
+  if (originalGrant) {
+    for (const id of starterIds) state.owned[id].starter = true;
+  }
 }
 function addCard(state: LegendsState, id: string, starter = false): LegendsState {
   const owned = state.owned[id] ?? { copies: 0, level: 0, clears: 0 };
