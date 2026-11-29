@@ -1,0 +1,33 @@
+name: BK Legends account progression
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/*legends_account*.sql'
+      - 'scripts/bk-legends-account-*.sql'
+      - '.github/workflows/bk-legends-account.yml'
+permissions:
+  contents: read
+jobs:
+  first-clears:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: fixture
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check account isolation and first-clear settlement
+        run: |
+          psql -v ON_ERROR_STOP=1 -f scripts/bk-legends-account-fixture.sql
+          psql -1 -v ON_ERROR_STOP=1 -f supabase/migrations/20261129192800_legends_account_progression.sql
+          psql -v ON_ERROR_STOP=1 -f scripts/bk-legends-account-check.sql
