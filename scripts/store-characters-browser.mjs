@@ -6,9 +6,13 @@ const origin = process.env.STORE_TEST_ORIGIN || 'http://127.0.0.1:4188';
 const server = process.env.STORE_TEST_ORIGIN ? null : spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4188'], {stdio:'ignore'});
 let browser;
 let stage = 'starting';
-const checkpoint = value => { stage = value; console.log(value); };
 const watchdog = setTimeout(() => { console.error('Store browser check stalled at: ' + stage); server?.kill('SIGKILL'); process.exit(1); }, 240000);
 watchdog.unref();
+const checkpoint = value => {
+  stage = value;
+  watchdog.refresh();
+  console.log(value);
+};
 try {
   for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break;}catch{}await new Promise(r=>setTimeout(r,250));}
   await mkdir('artifacts/store-characters',{recursive:true});
@@ -81,7 +85,11 @@ try {
     assert.equal(await store.locator('[data-store-product="tunnel-fit"] img').getAttribute('src'),'/store/tunnel-fit.webp');
     assert.equal(await store.locator('[data-store-product="gold-standard"] img').getAttribute('src'),'/store/gold-standard.webp');
     const before=await page.evaluate(()=>localStorage.getItem('ballknower_solo_my_player_v2'));
-    for(const id of (process.env.STORE_TEST_CHARACTERS?.split(',') || ['bkf-outlaw','bkf-kickflip','bkf-lowrider','bkf-iron-wolf','black-tie','ivory-standard'])){
+    const characters = process.env.STORE_TEST_CHARACTERS?.split(',') ?? [
+      'bkf-outlaw','bkf-kickflip','bkf-lowrider','bkf-iron-wolf','black-tie','ivory-standard',
+      ...(width === 390 ? ['bkf-phantom'] : []),
+    ];
+    for(const id of characters){
       checkpoint(`${width}px ${id}: opening product`);
       await departments.getByRole('button',{name:['black-tie','ivory-standard'].includes(id)?'Clothing':'Characters',exact:true}).click();
       const card=store.locator(`[data-store-product="${id}"]`);await card.scrollIntoViewIfNeeded();await card.locator('img').evaluate(i=>i.decode());await card.click();
@@ -91,7 +99,12 @@ try {
       assert.equal(await dialog.locator('.bkf-drop-hero img').evaluate(i=>getComputedStyle(i).objectFit),'contain');
       await dialog.screenshot({path:`artifacts/store-characters/${id}-${width}-poster.png`});
       await tabs.getByRole('button',{name:'Realistic view'}).click();await dialog.locator('.bkf-drop-hero img').evaluate(i=>i.decode());
-      assert.ok((await dialog.locator('.bkf-drop-hero img').getAttribute('src')).includes(id+'-look'));
+      const look = await dialog.locator('.bkf-drop-hero img').getAttribute('src');
+      if (id === 'bkf-phantom') {
+        assert.equal(new URL(look, origin).pathname, '/files/b/0ab1f21d/aEW__qpU6k2Ik8P7TywbO_lUUJVFfQ.png');
+      } else {
+        assert.ok(look.includes(id + '-look'));
+      }
       checkpoint(`${width}px ${id}: loading 3D`);
       await tabs.getByRole('button',{name:'3D preview'}).click();
       const preview=dialog.locator('[data-character-model]');await preview.locator('canvas').waitFor();
