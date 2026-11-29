@@ -108,8 +108,10 @@ try {
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
       });
       await page.addInitScript(({ session, user, checkGameCharacter }) => {
-        if (checkGameCharacter) localStorage.setItem('bk-game-athlete-v1', JSON.stringify({ character: '', position: 'RB', heightInches: 75, weightLbs: 245 }));
-        localStorage.setItem('sb-gpnboygoosrmeydwjpvk-auth-token', JSON.stringify(session));
+        if (checkGameCharacter && !localStorage.getItem('bk-game-athlete-v1')) localStorage.setItem('bk-game-athlete-v1', JSON.stringify({ character: '', position: 'RB', heightInches: 75, weightLbs: 245 }));
+        if (!localStorage.getItem('sb-gpnboygoosrmeydwjpvk-auth-token')) {
+          localStorage.setItem('sb-gpnboygoosrmeydwjpvk-auth-token', JSON.stringify(session));
+        }
         localStorage.setItem('ballknower_user_v1', JSON.stringify({ id: user.id, name: user.user_metadata.name, email: user.email || '', isAnonymous: user.is_anonymous, avatarUrl: '', createdAt: user.created_at }));
         localStorage.setItem('ball-knower-team-setup-v2', 'complete');
         localStorage.setItem('ball-knower-intro-completed-v1', '2');
@@ -147,11 +149,11 @@ try {
       await page.keyboard.press('Escape');
       await guide.waitFor({ state: 'detached' });
       if (engine === 'chromium' && (width === 430 || isGuest)) {
-        const gameCharacter = profile.locator('.bk-profile-game-character');
+        const gameCharacter = page.locator('.bk-profile-game-character');
         await gameCharacter.getByText('My Player', { exact: true }).waitFor();
         await gameCharacter.getByRole('button', { name: 'Switch character', exact: true }).click();
         const picker = page.getByRole('dialog', { name: 'Switch game character', exact: true });
-        await picker.getByText('Purchase a Store character to play as them.').waitFor();
+        await picker.getByText(isGuest ? 'Sign in with the account you used to unlock your characters.' : '1 unlocked on this account').waitFor();
         const character = picker.getByRole('combobox', { name: 'Character', exact: true });
         assert.equal(await character.locator('option[value="bkf-phantom"]').evaluate(option => option.disabled), true);
         assert.equal(await character.locator('option[value="bkf-kickflip"]').evaluate(option => option.disabled), isGuest);
@@ -161,6 +163,11 @@ try {
           await character.selectOption('bkf-kickflip');
           await picker.getByRole('button', { name: 'Save game character', exact: true }).click();
           await gameCharacter.getByText('BKF Kickflip', { exact: true }).waitFor();
+          const showcase = page.getByRole('region', { name: 'Player showcase' });
+          const photo = showcase.getByRole('img', { name: 'BKF Kickflip', exact: true });
+          await photo.waitFor();
+          await photo.evaluate(img => img.decode());
+          assert.equal(await showcase.locator('.bk-athlete-profile-showcase').count(), 0);
           assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('bk-game-athlete-v1'))),
             { character: 'bkf-kickflip', position: 'RB', heightInches: 75, weightLbs: 245 });
         }
@@ -344,8 +351,26 @@ try {
         const profileButtons = await page.getByRole('button', { name: 'Profile', exact: true }).all();
         for (const button of profileButtons) { if (await button.isVisible()) { await button.click(); break; } }
         const showcase = page.getByRole('region', { name: 'Player showcase' });
-        await showcase.locator('[data-render-state="ready"]').waitFor({ timeout: 30000 });
-        const gameCharacter = showcase.locator('.bk-profile-game-character');
+        await showcase.getByRole('img', { name: 'BKF Kickflip', exact: true }).waitFor();
+        await showcase.getByRole('button', { name: 'Preview in 3D', exact: true }).click();
+        await showcase.locator('.bkf-character[data-render-state="ready"]').waitFor({ timeout: 30000 });
+        await showcase.getByRole('button', { name: 'View photo', exact: true }).click();
+        await showcase.getByRole('img', { name: 'BKF Kickflip', exact: true }).waitFor();
+        await page.getByRole('link', { name: 'View character', exact: true }).click();
+        await page.waitForURL('**/combine.html?create=1');
+        const equipped = page.getByRole('region', { name: 'Equipped character', exact: true });
+        const combinePhoto = equipped.getByRole('img', { name: 'BKF Kickflip', exact: true });
+        await combinePhoto.waitFor();
+        await combinePhoto.evaluate(img => img.decode());
+        assert.equal(await page.locator('[data-athlete-live-preview]').count(), 0);
+        assert.equal(await page.getByRole('button', { name: 'Switch character', exact: true }).count(), 0);
+        await equipped.getByRole('button', { name: 'Preview in 3D', exact: true }).click();
+        await equipped.locator('.bkf-character[data-render-state="ready"]').waitFor({ timeout: 30000 });
+        await page.getByRole('link', { name: 'Back to Locker', exact: true }).click();
+        await page.waitForURL('**/?profile=1');
+        await showcase.getByRole('img', { name: 'BKF Kickflip', exact: true }).waitFor();
+        console.log('PASS Combine setup previews the equipped character and keeps switching in the Locker');
+        const gameCharacter = page.locator('.bk-profile-game-character');
         await gameCharacter.getByText('BKF Kickflip', { exact: true }).waitFor();
         await gameCharacter.getByRole('button', { name: 'Switch character', exact: true }).click();
         const picker = page.getByRole('dialog', { name: 'Switch game character', exact: true });
@@ -353,7 +378,10 @@ try {
         await picker.getByRole('button', { name: 'Save game character', exact: true }).click();
         await gameCharacter.getByText('My Player', { exact: true }).waitFor();
         assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('bk-game-athlete-v1')).character), '');
-        console.log('PASS Profile game character persisted across navigation and switched back to My Player');
+        await showcase.locator('.bk-athlete-profile-showcase[data-render-state="ready"]').waitFor({ timeout: 30000 });
+        const iconHeight = await showcase.locator('.bk-profile-athlete-frame svg').evaluate(icon => icon.getBoundingClientRect().height);
+        assert.ok(iconHeight > 0 && iconHeight <= 24, 'Showcase controls must use icon-sized SVGs');
+        console.log('PASS Profile shows the saved character, previews its 3D model, and returns to My Player');
         assert.match(await page.locator('.bk-profile-hero-title').evaluate(el => getComputedStyle(el).backgroundImage), /profile-legacy-lockup/);
         const stageBox = await showcase.locator('.bk-athlete-profile-showcase').boundingBox();
         assert.ok(stageBox && Math.abs(stageBox.width / stageBox.height - 1.3) < .06);

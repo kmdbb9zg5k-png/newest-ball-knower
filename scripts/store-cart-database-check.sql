@@ -1,4 +1,5 @@
--- Run in a rollback transaction after the migration; test fixture is never retained.
+-- Exercise checkout in a disposable database with the Store migrations applied.
+begin;
 insert into auth.users(id) values('f9804aee-38b4-4344-99f1-675f6b000001');
 do $$
 declare first_order public.bk_store_orders; again public.bk_store_orders; current_order public.bk_store_orders;
@@ -54,3 +55,5 @@ begin
  if exists(select from public.bk_store_character_purchases()) then raise exception 'refund or replay left access'; end if;
 end $$;
 select 'PASS: live character-only ownership, pending and sandbox isolation, account isolation, refund and replay';
+
+rollback;

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import {
-  CAMPAIGN, CARD_BY_ID, CHAPTERS, FIRST_CLEAR_COINS, PACK_POSITIONS, POSITIONS, TRAINING, boostPack, buyPack, chapterChoices, claimChapter,
+  CAMP_BOSS, CAMP_BOSS_REWARDS, CAMPAIGN, CARD_BY_ID, CHAPTERS, FIRST_CLEAR_COINS, GHOST_SCENARIO, PACK_POSITIONS, POSITIONS, TRAINING, boostPack, buyPack, chapterChoices, claimBossReward, claimChapter,
   claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, gameSquad, initialLegends, isLegendsResult, openStarter,
-  packOptionCount, packTier, playerOverall, recordClear, revealPack, trainCard, trainingCost,
+  ghostTraitWins, loadLegends, packOptionCount, packTier, playerOverall, recordClear, revealPack, trainCard, trainingCost, type LegendsResult,
 } from '../bkLegends';
-import { readLegendsField, setLegendsStart } from '../public/play-moment-3d/legends-field.js';
-import { fullSession } from '../public/play-moment-3d/five-minute.js';
+import { finishLegendsGhost, readLegendsField, setLegendsStart } from '../public/play-moment-3d/legends-field.js';
+import { fullCpuPlay, fullCpuResult, fullSession } from '../public/play-moment-3d/five-minute.js';
+import { miniGameFromSearch } from '../public/play-moment-3d/mini-games.js';
+import { summitDefensiveCall } from '../public/play-moment-3d/game.js';
+import { rosterRatings } from '../public/play-moment-3d/mini-teams.js';
 
 let state = openStarter(initialLegends());
 assert.equal(state.lineup.length, 25);
@@ -14,6 +17,41 @@ assert.deepEqual(state.lineup.map(id => CARD_BY_ID.get(id)?.position), [...POSIT
 assert.equal(openStarter(state), state);
 assert.ok(state.lineup.every(id => playerOverall(state, id) <= 80));
 const starterSquad = gameSquad(state);
+const bossResult = { homeScore: 23, awayScore: 21, passYards: 30, rushYards: 0, plays: 2 };
+assert.equal(recordClear(state, CAMP_BOSS, bossResult, state.lineup), state);
+const campDone = { ...state, complete: 10, coins: 10000 };
+assert.equal(claimBossReward(campDone, CAMP_BOSS_REWARDS[0].id), campDone);
+assert.equal(recordClear(campDone, CAMP_BOSS, { ...bossResult, homeScore: 17 }, state.lineup), campDone);
+const bossWon = recordClear(campDone, CAMP_BOSS, bossResult, state.lineup);
+assert.equal(bossWon.bossCleared, true);
+assert.deepEqual([bossWon.complete, bossWon.coins, bossWon.training], [10, 10000, 0]);
+assert.equal(recordClear(bossWon, CAMP_BOSS, bossResult, state.lineup), bossWon);
+assert.equal(claimBossReward(bossWon, state.lineup[5]), bossWon);
+for (const reward of CAMP_BOSS_REWARDS) {
+  const card = CARD_BY_ID.get(reward.id)!;
+  const slot = POSITIONS.indexOf(card.position);
+  const claimed = claimBossReward(bossWon, reward.id);
+  assert.equal(claimed.owned[reward.id].copies, 1);
+  assert.equal(claimBossReward(claimed, CAMP_BOSS_REWARDS[1].id), claimed);
+  const lineup = gameSquad(equip(claimed, slot, reward.id)).lineup;
+  const ratings = rosterRatings({ speed: 75, acceleration: 75, agility: 75 }, lineup[slot]);
+  assert.equal(reward.skill === 'passBlocking' ? ratings.passProtection : ratings.catch, card.attributes[reward.skill]! + 4);
+}
+assert.deepEqual([0, 1, 2, 3].map(plays => summitDefensiveCall({ plays, down: 1, toGo: 10 }).blitzers.length), [2, 0, 1, 1]);
+assert.equal(summitDefensiveCall({ plays: 2, down: 3, toGo: 9 }).coverage, 'quarters');
+const defenseConfig = miniGameFromSearch('?mode=five-minute&opponent=SLC');
+for (const [random, expectedClock] of [[() => 0.99, 55], [() => 0, 56]] as const) {
+  const defense = { ...fullSession('five-minute', true), possession: 'away', defenseTimeout: true };
+  const drive = { ball: 25, down: 1, toGo: 10, score: 15, clock: 60, plays: 0 };
+  assert.equal(fullCpuPlay(defense, drive, defenseConfig, random), true);
+  assert.equal(drive.clock, expectedClock);
+  assert.equal(defense.defenseTimeout, false);
+}
+const liveDefense = { ...fullSession('five-minute', true), possession: 'away', defenseTimeout: true };
+const liveDrive = { ball: 25, down: 1, toGo: 10, score: 15, clock: 60, plays: 0 };
+fullCpuResult(liveDefense, liveDrive, defenseConfig, { live: true, pass: true, incomplete: true, seconds: 3 });
+assert.equal(liveDrive.clock, 57);
+assert.equal(liveDefense.defenseTimeout, false);
 assert.ok([...starterSquad.lineup, starterSquad.fullback, starterSquad.kicker, starterSquad.punter].every(player => player.overall <= 80));
 const starterQB = state.lineup[5];
 const qbCard = CARD_BY_ID.get(starterQB)!;
@@ -21,6 +59,37 @@ assert.equal(starterSquad.lineup[5].attributes.passing, qbCard.attributes.passin
 assert.equal(playerOverall(trainCard({ ...state, training: 200 }, starterQB), starterQB), 84);
 const earnedQB = claimPack({ ...state, pack: { position: 'QB', premium: true, choices: [starterQB] } }, starterQB);
 assert.equal(playerOverall(earnedQB, starterQB), qbCard.overall);
+
+const receiver = state.lineup[7];
+const ghostResult: LegendsResult = {
+  homeScore: 23, awayScore: 21, passYards: 25, rushYards: 0, plays: 1,
+  ghost: { drive: { elapsedMs: 5294, plays: 1, steps: [{ reason: 'TOUCHDOWN', gain: 25, elapsedMs: 5294 }] },
+    receivers: [{ id: receiver, yards: 25 }, { id: state.lineup[8], yards: 0 }] },
+};
+const firstGhost = recordClear(state, GHOST_SCENARIO, ghostResult, state.lineup);
+assert.equal(firstGhost.ghostBest?.elapsedMs, 5294);
+assert.equal(ghostTraitWins(firstGhost, receiver), 1);
+assert.equal(ghostTraitWins(firstGhost, state.lineup[8]), 0);
+assert.equal(recordClear(firstGhost, GHOST_SCENARIO, { ...ghostResult, homeScore: 17 }, state.lineup), firstGhost);
+assert.equal(recordClear(firstGhost, GHOST_SCENARIO, { ...ghostResult, ghost: undefined }, state.lineup), firstGhost);
+const restoredGhost = loadLegends({ getItem: () => JSON.stringify(firstGhost) }, 'legends');
+const winAgain = recordClear(restoredGhost, GHOST_SCENARIO, ghostResult, state.lineup);
+assert.deepEqual(winAgain.ghostBest, firstGhost.ghostBest);
+assert.equal(ghostTraitWins(winAgain, receiver), 2);
+assert.equal(gameSquad(winAgain).lineup[7].attributes.receiving, Math.min(97, starterSquad.lineup[7].attributes.receiving + 3));
+assert.deepEqual([winAgain.coins, winAgain.training, winAgain.complete], [0, 0, 0]);
+assert.equal(recordClear(winAgain, GHOST_SCENARIO, ghostResult, state.lineup), winAgain);
+const faster = { ...ghostResult, ghost: {
+  ...ghostResult.ghost!, drive: { elapsedMs: 4000, plays: 1, steps: [{ reason: 'TOUCHDOWN', gain: 25, elapsedMs: 4000 }] },
+} };
+assert.equal(recordClear(winAgain, GHOST_SCENARIO, faster, state.lineup).ghostBest?.elapsedMs, 4000);
+assert.equal(isLegendsResult({ ...faster, ghost: { ...faster.ghost, drive: { ...faster.ghost.drive, elapsedMs: 3900 } } }), false);
+const sessionGhost = fullSession('five-minute', true);
+setLegendsStart(sessionGhost, GHOST_SCENARIO);
+finishLegendsGhost(sessionGhost, { score: 23, clock: 49.706 });
+assert.equal(sessionGhost.result?.won, true);
+assert.equal(sessionGhost.conversion, null);
+assert.equal(sessionGhost.kickoff, null);
 
 assert.equal(CAMPAIGN.length, 80);
 const openingChallenges = CHAPTERS.map((_, index) => CAMPAIGN[index * 10]);

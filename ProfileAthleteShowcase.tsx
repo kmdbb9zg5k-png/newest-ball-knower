@@ -1,10 +1,11 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
-import GameAthleteSetup from './GameAthleteSetup';
 import { ATHLETE_CHANGED, ATHLETE_SAVE_KEY, readAthletePassport } from './athletePassport';
 import { refreshLocker } from './lockerCommerceClient';
 import { CLOTHING, CLOTHING_SLOTS } from './playerWardrobe';
 import { usePlayerOutfit } from './usePlayerOutfit';
 import { sanitizeShowcaseFit, type ShowcaseFit } from './profileAthleteShowcase';
+import EquippedCharacterPreview from './EquippedCharacterPreview';
+import { useGameAthlete } from './useGameAthlete';
 import { supabase } from './supabase';
 import './profileAthleteShowcase.css';
 
@@ -16,6 +17,7 @@ export function ProfileAthleteShowcase({ userId, visitor, canShare, displayName,
 }) {
   const [athlete, setAthlete] = useState(() => visitor ? null : readAthletePassport());
   const outfit = usePlayerOutfit();
+  const { character, loading: checkingCharacter, saved } = useGameAthlete(!visitor);
   const [shared, setShared] = useState<ShowcaseFit | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -80,14 +82,16 @@ export function ProfileAthleteShowcase({ userId, visitor, canShare, displayName,
     } finally { setBusy(false); }
   }
 
-  if (visitor && !fit) return null;
+  const waitingForCharacter = !visitor && checkingCharacter && Boolean(saved?.character);
+  if (!character && !waitingForCharacter && !fit && (visitor || !shared)) return null;
   return <section className="bk-profile-athlete" aria-label="Player showcase">
-    {fit && <Suspense fallback={<img className="bk-profile-athlete-poster" src={poster} alt="" />}>
+    {character ? <EquippedCharacterPreview key={character.id} character={character}/>
+      : waitingForCharacter ? <p role="status">Checking character access…</p>
+      : fit && <Suspense fallback={<img className="bk-profile-athlete-poster" src={poster} alt="" />}>
       <AthleteLivePreview profile={{ ...fit, name: visitor ? displayName || 'Featured athlete' : athlete?.name || 'Your athlete',
         combineId: visitor ? userId : athlete?.id }} previewOutfit={previewOutfit} profileShowcase
         fallbackImage={visitor ? poster : athlete?.portrait || poster}/>
     </Suspense>}
-    {!visitor && <GameAthleteSetup variant="profile"/>}
     {!visitor && canShare && <div className="bk-profile-athlete-sharing">
       {loaded && personalFit && (!shared || changed) && <button type="button" disabled={busy} onClick={() => void share(personalFit)}>{shared ? 'Update shared fit' : 'Show equipped fit'}</button>}
       {loaded && shared && <button type="button" disabled={busy} onClick={() => void share(null)}>Hide shared fit</button>}

@@ -66,13 +66,14 @@ function BallKnowerApp(){
   const [currentTab,setCurrentTabState]=useState<AppTab>(()=>{
     const params = new URLSearchParams(window.location.search);
     if (params.has('store_checkout')) return 'store';
+    if (params.get('profile') === '1') return 'locker';
     if (params.has('locker_checkout')) return 'wardrobe';
     if (params.get('footballH2H') === '1') return 'football';
     return params.get('storeCharacters') === '1' ? 'store' : 'home';
   });
   const navigationRevision=useRef(0);
   const setCurrentTab=useCallback((next:React.SetStateAction<AppTab>)=>{navigationRevision.current++;setCurrentTabState(next);},[]);
-  useEffect(()=>{const url=new URL(location.href);if(url.searchParams.has('footballH2H')||url.searchParams.has('storeCharacters')){url.searchParams.delete('footballH2H');url.searchParams.delete('storeCharacters');history.replaceState(history.state,'',url.pathname+url.search+url.hash);}},[]);
+  useEffect(()=>{const url=new URL(location.href);if(url.searchParams.has('footballH2H')||url.searchParams.has('storeCharacters')||url.searchParams.has('profile')){url.searchParams.delete('footballH2H');url.searchParams.delete('storeCharacters');url.searchParams.delete('profile');history.replaceState(history.state,'',url.pathname+url.search+url.hash);}},[]);
   const tabHistory=useRef<AppTab[]>([]);
   const goToTab=useCallback((tab:AppTab)=>{setCurrentTab(current=>{if(current===tab)return current;tabHistory.current.push(current);if(tabHistory.current.length>24)tabHistory.current.shift();return tab})},[]);
   const goBack=useCallback(()=>{setCurrentTab(current=>{let previous=tabHistory.current.pop();while(previous===current)previous=tabHistory.current.pop();return previous||'home'})},[]);
@@ -166,7 +167,7 @@ function BallKnowerApp(){
         {currentTab==='football'&&<FootballArenaScreen onOpenAuth={()=>setIsAuthOpen(true)} onBack={returnToGameModes}/>}
         {currentTab==='community'&&<CommunityHub onOpenAuth={()=>setIsAuthOpen(true)} onOpenTrivia={()=>goToTab('challenges')} onViewLocker={openCommunityLocker}/>}
         {currentTab==='ask'&&<AskBkHub/>}
-        {currentTab==='store'&&<StoreHub key={storeEntry.revision} initialCategory={storeEntry.category} onOpenLocker={()=>goToTab('wardrobe')} onOpenGauntlet={()=>goToTab('challenges')}/>}
+        {currentTab==='store'&&<StoreHub key={storeEntry.revision} initialCategory={storeEntry.category} onOpenLocker={()=>goToTab('wardrobe')} onOpenGauntlet={()=>goToTab('challenges')} onOpenAuth={()=>setIsAuthOpen(true)} onOpenProfile={()=>goToTab('locker')}/>}
         {currentTab==='wardrobe'&&<PlayerClothingLocker onCreatePlayer={()=>{setSoloExperience('player');goToTab('solo');}} onShopGear={openGearStore}/>}
         {currentTab==='locker'&&<LockerHub onOpenAuth={()=>setIsAuthOpen(true)} viewedMember={viewedLockerMember} onBack={viewedLockerMember?closeMemberLocker:undefined}/>}
         {currentTab==='partners'&&<PartnersPage onBack={()=>setCurrentTab('home')}/>}

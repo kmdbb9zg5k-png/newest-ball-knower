@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { ShoppingBag, X } from 'lucide-react';
-import { redeemCharacterCode } from './characterPurchases';
+import { CharacterCodeSignInRequired, redeemCharacterCode } from './characterPurchases';
 import { refreshLocker } from './lockerCommerceClient';
 import { supabase } from './supabase';
 import { CART_KEY, canCheckOutStoreItem, cartProducts, cartTotal, cleanCart, formatStoreAmount, OUTFIT_PRICES, type StorePrices } from './storeCart';
@@ -32,7 +32,8 @@ export function useStoreCart() {
     return () => { version++; clearTimeout(timer); subscription?.data.subscription.unsubscribe(); };
   }, []);
   const prices = { ...OUTFIT_PRICES, ...characterPrices };
-  return { ids, prices, add: (id: string) => setIds(v => cleanCart([...v, id])), remove: (id: string) => setIds(v => v.filter(x => x !== id)), removeOwned: (owned: string[]) => setIds(v => v.filter(x => !owned.includes(x))) };
+  const removeOwned = useCallback((owned: string[]) => setIds(items => items.some(id => owned.includes(id)) ? items.filter(id => !owned.includes(id)) : items), []);
+  return { ids, prices, add: (id: string) => setIds(v => cleanCart([...v, id])), remove: (id: string) => setIds(v => v.filter(x => x !== id)), removeOwned };
 }
 async function request(body?: unknown, query = '') {
   const session = (await supabase?.auth.getSession())?.data.session;
@@ -43,7 +44,7 @@ async function request(body?: unknown, query = '') {
   if ((await supabase?.auth.getSession())?.data.session?.user.id !== session?.user.id) throw new Error('Your account changed. Please reopen your cart.');
   return data;
 }
-export default function StoreCart({ cart, onClose }: { cart: ReturnType<typeof useStoreCart>; onClose: () => void }) {
+export default function StoreCart({ cart, onClose, onOpenAuth, onOpenProfile }: { cart: ReturnType<typeof useStoreCart>; onClose: () => void; onOpenAuth: () => void; onOpenProfile: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const refreshId = useRef(0);
   const [status, setStatus] = useState<any>(null);
@@ -51,10 +52,20 @@ export default function StoreCart({ cart, onClose }: { cart: ReturnType<typeof u
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
   const [redemptionMessage, setRedemptionMessage] = useState('');
+  const [redemptionError, setRedemptionError] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const native = Capacitor.isNativePlatform();
   const checkoutPrices: StorePrices = status?.catalogPrices ?? {};
   const checkoutIds = cart.ids.filter(id => canCheckOutStoreItem(id, checkoutPrices));
   const savedCount = cart.ids.length - checkoutIds.length;
+  const pendingProvider = status?.pending ? status.pendingProvider : null;
+  function clearCheckoutReturn() {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('store_checkout')) return;
+    url.searchParams.delete('store_checkout');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+  }
   async function refresh() {
     const id = ++refreshId.current;
     setError('');
@@ -90,18 +101,23 @@ export default function StoreCart({ cart, onClose }: { cart: ReturnType<typeof u
     setBusy(true);
     setError('');
     setRedemptionMessage('');
+    setRedemptionError('');
+    setNeedsSignIn(false);
+    setRedeeming(true);
     try {
       const skus = await redeemCharacterCode(code.trim());
       cart.removeOwned(skus);
       setCode('');
-      setRedemptionMessage('Characters unlocked. Choose your player in Profile.');
+      setRedemptionMessage(`Characters unlocked. ${skus.length} ready to play.`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not redeem your code. Try again.');
+      setNeedsSignIn(e instanceof CharacterCodeSignInRequired);
+      setRedemptionError(e instanceof Error ? e.message : 'Could not redeem your code. Try again.');
     } finally {
+      setRedeeming(false);
       setBusy(false);
     }
   }
-  return <dialog ref={dialog} className="bk-store-dialog bk-cart-dialog" aria-labelledby="bk-cart-title" onClose={onClose}>
+  return <dialog ref={dialog} className="bk-store-dialog bk-cart-dialog" aria-labelledby="bk-cart-title" onClose={() => { clearCheckoutReturn(); onClose(); }}>
     <div className="bk-store-dialog-content">
       <header className="bk-store-dialog-header"><h2 id="bk-cart-title"><ShoppingBag size={24}/> Your cart</h2><button type="button" className="bk-store-icon-button" aria-label="Close cart" onClick={() => dialog.current?.close()}><X/></button></header>
       <p>Save gear, outfits, and characters in one cart.</p>
@@ -120,23 +136,29 @@ export default function StoreCart({ cart, onClose }: { cart: ReturnType<typeof u
           <label htmlFor="bk-character-code">Character code</label>
           <input id="bk-character-code" value={code} onChange={event => setCode(event.target.value)}
             maxLength={80} autoCapitalize="characters" autoComplete="off" spellCheck={false} required disabled={busy}/>
-          <button type="submit" className="bk-store-button" disabled={busy || !code.trim()}>Redeem code</button>
-          {redemptionMessage && <p role="status">{redemptionMessage}</p>}
+          <button type="submit" className="bk-store-button" disabled={busy || !code.trim()}>{redeeming ? 'Redeeming…' : 'Redeem code'}</button>
+          {redemptionError && <p className="bk-cart-code-error" role="alert">{redemptionError}</p>}
+          {needsSignIn && <button type="button" className="bk-store-button" onClick={onOpenAuth}>Sign in</button>}
+          {redemptionMessage && <>
+            <p role="status">{redemptionMessage}</p>
+            <button type="button" className="bk-store-button" onClick={() => { clearCheckoutReturn(); onOpenProfile(); }}>Choose character in Profile</button>
+          </>}
         </form>
-        {status?.owned?.length > 0 && <p role="status">{status.mode === 'test' ? 'Test checkout verified.' : 'Order verified. Find outfits in My Locker and playable characters in Profile.'}</p>}
+        {status?.owned?.length > 0 && <p role="status">{status.mode === 'test' ? 'Verified test purchases are on your test account.' : 'Find purchased outfits in My Locker and playable characters in Profile.'}</p>}
         {status?.mode === 'test' && <p role="status">Test checkout — no real money or live ownership.</p>}
-        {status && (status.stripe || status.paypal) && !status.signedIn && <p>Sign in to check out and save purchases to your account.</p>}
+        {checkoutIds.length > 0 && (status?.stripe || status?.paypal) && !status.signedIn && <button type="button" className="bk-store-button" disabled={busy} onClick={onOpenAuth}>Sign in to check out</button>}
         {status && savedCount > 0 && checkoutIds.length > 0 && <p>Only checkout-ready items are included in this total. The rest stay in your cart.</p>}
         {!status?.stripe && !status?.paypal && <p>{status ? 'Payments are not open yet. Your cart is saved for later.' : error ? 'Checkout is unavailable. Your cart is saved.' : 'Checking checkout availability…'}</p>}
         <div className="bk-cart-payment-actions">
-          <button type="button" className="bk-store-button bk-store-button-gold" disabled={busy || !checkoutIds.length || !status?.signedIn || !status?.stripe} onClick={() => checkout('stripe')}>{busy ? 'Opening checkout…' : 'Checkout · Card / Apple Pay / Google Pay'}</button>
-          <button type="button" className="bk-store-button" disabled={busy || !checkoutIds.length || !status?.signedIn || !status?.paypal} onClick={() => checkout('paypal')}>Checkout with PayPal</button>
+          <button type="button" className="bk-store-button bk-store-button-gold" disabled={busy || !checkoutIds.length || !status?.signedIn || !status?.stripe || pendingProvider === 'paypal'} onClick={() => checkout('stripe')}>{busy ? 'Opening checkout…' : pendingProvider === 'stripe' ? 'Resume card checkout' : 'Checkout · Card / Apple Pay / Google Pay'}</button>
+          <button type="button" className="bk-store-button" disabled={busy || !checkoutIds.length || !status?.signedIn || !status?.paypal || pendingProvider === 'stripe'} onClick={() => checkout('paypal')}>{pendingProvider === 'paypal' ? 'Resume PayPal checkout' : 'Checkout with PayPal'}</button>
         </div>
         {status?.stripe && <p className="bk-store-purchase-status">Have a promo code? Enter it on the card checkout page.</p>}
         <p className="bk-store-purchase-status">Available wallets appear on supported devices at checkout. Items unlock after checkout is verified.</p>
         <button className="bk-store-button" type="button" disabled={busy} onClick={refresh}>Refresh purchases</button>
       </>}
-      {status?.pending && <><p role="status">A checkout is pending. Finish it before starting another cart.</p><button className="bk-store-button" disabled={busy} onClick={async () => { setBusy(true); try { await request({ action: 'cancel' }); await refresh(); } catch(e) { setError(e instanceof Error ? e.message : 'Could not cancel checkout.'); } finally { setBusy(false); } }}>Cancel pending card checkout</button></>}
+      {status?.pending && <p role="status">A checkout is pending. Finish it before starting another cart.</p>}
+      {status?.canCancelPendingCard && <button type="button" className="bk-store-button" disabled={busy} onClick={async () => { setBusy(true); try { await request({ action: 'cancel' }); await refresh(); } catch(e) { setError(e instanceof Error ? e.message : 'Could not cancel checkout.'); } finally { setBusy(false); } }}>Cancel pending card checkout</button>}
       {error && <p role="alert">{error}</p>}
       <button type="button" className="bk-store-button" onClick={() => dialog.current?.close()}>Continue shopping</button>
     </div>
