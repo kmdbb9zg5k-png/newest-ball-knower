@@ -13,8 +13,9 @@ const lateStarts = process.env.BK_LEGENDS_LATE_STARTS === '1';
 const ghostDrive = process.env.BK_LEGENDS_GHOST === '1';
 const bossDrive = process.env.BK_LEGENDS_BOSS === '1';
 const finalStretch = process.env.BK_LEGENDS_FINAL_STRETCH === '1';
-const specialRun = lateStarts || ghostDrive || bossDrive || finalStretch;
-const out = 'artifacts/bk-legends-' + (lateStarts ? 'late-starts' : ghostDrive ? 'ghost' : bossDrive ? 'boss' : finalStretch ? 'final-stretch' : 'playthrough');
+const timeoutCheck = process.env.BK_LEGENDS_TIMEOUT === '1';
+const specialRun = lateStarts || ghostDrive || bossDrive || finalStretch || timeoutCheck;
+const out = 'artifacts/bk-legends-' + (lateStarts ? 'late-starts' : ghostDrive ? 'ghost' : bossDrive ? 'boss' : finalStretch ? 'final-stretch' : timeoutCheck ? 'timeout' : 'playthrough');
 await mkdir(out, { recursive: true });
 const preview = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', port, '--strictPort'], { stdio: 'inherit' });
 let browser;
@@ -61,7 +62,7 @@ try {
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
   context = await browser.newContext({
     viewport: { width: 844, height: 470 }, hasTouch: true,
-    ...(!lateStarts && { recordVideo: { dir: out, size: { width: 640, height: 356 } } }),
+    ...(!lateStarts && !timeoutCheck && { recordVideo: { dir: out, size: { width: 640, height: 356 } } }),
   });
   page = await context.newPage();
   page.on('pageerror', error => report.errors.push(error.message));
@@ -141,6 +142,24 @@ try {
   }
   await page.setViewportSize({ width: 844, height: 470 });
 
+  async function verifyDefenseTimeout(field, click) {
+    const state = () => field.locator('body').evaluate(() => window.bk3dDiagnostics());
+    const before = await state();
+    await click('unitDefenseTimeout');
+    const timed = await state();
+    assert.equal(timed.mini.timeouts, before.mini.timeouts - 1);
+    assert.equal(timed.mini.defenseTimeout, true);
+    assert.equal(timed.drive.clock, before.drive.clock);
+    assert.equal(await field.locator('#unitDefenseTimeout').isEnabled(), false);
+    await click('unitSimBook');
+    const after = await state();
+    assert.equal(after.mini.defenseTimeout, false);
+    const used = timed.drive.clock - after.drive.clock;
+    assert.ok(used > 0 && used <= 5);
+    report.defenseTimeout = { before: timed.drive.clock, after: after.drive.clock };
+    console.log('Defensive timeout verified:', report.defenseTimeout);
+  }
+
   async function playChallenge({ title, ball, clock, attackEndZone, passTarget = 0, rushTarget = 0 }, retry = false) {
     console.log('Starting', title);
     const slug = title.toLowerCase().replaceAll(/[^a-z]+/g, '-');
@@ -208,6 +227,10 @@ try {
             await step(.8);
             liveDefense++;
           } else {
+            if (finalStretch && current.mini.timeouts > 0 && !report.defenseTimeout) {
+              await verifyDefenseTimeout(field, click);
+              continue;
+            }
             await click('unitSimBook');
           }
         } else if (current.unit) {
@@ -371,6 +394,19 @@ try {
       assert.equal(saved.coins, save.coins);
       assert.equal(saved.complete, save.complete);
     }
+  }
+  if (timeoutCheck) {
+    const saveKey = await page.evaluate(() => Object.keys(localStorage).find(key => key.startsWith('bk-legends-v1:')));
+    const state = lateCampaignSave(31);
+    await page.evaluate(({ key, state }) => localStorage.setItem(key, JSON.stringify(state)), { key: saveKey, state });
+    await page.reload();
+    await enterLegends();
+    await legends.getByRole('button', { name: 'Play challenge', exact: true }).click();
+    const field = page.frameLocator('iframe[title="BK Legends 3D football field"]');
+    await field.locator('#unitDefenseTimeout').waitFor({ timeout: 60_000 });
+    assert.equal(await field.locator('#unitDefenseTimeout').textContent(), 'TIMEOUT · 2');
+    await verifyDefenseTimeout(field, id => field.locator('#' + id).click());
+    await page.getByRole('button', { name: 'Leave challenge' }).click();
   }
   if (lateStarts) {
     // Fixed expectations keep a broken scenario definition from rewriting the test's answer.

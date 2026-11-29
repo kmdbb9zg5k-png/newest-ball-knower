@@ -148,7 +148,7 @@ export function fullCpuPlay(s, d, config, random = Math.random) {
   const out = !incomplete && !sack && !interception && random() < .13;
   let seconds = incomplete || interception || out ? 4 + Math.floor(random() * 4) : 12 + Math.floor(random() * 12);
   if (desperation && !incomplete && !interception && !out && s.awayTimeouts > 0) { seconds = 5; s.awayTimeouts--; reason += ' · CPU TIMEOUT'; }
-  if (s.defenseTimeout) { seconds = 5; s.defenseTimeout = false; }
+  if (s.defenseTimeout) { seconds = Math.min(seconds, 5); s.defenseTimeout = false; }
   fullCpuResult(s, d, config, {gain, pass, incomplete, sack, interception, out, reason, seconds, quarterback, runner}, random);
   return true;
 }
@@ -163,9 +163,9 @@ export function fullCpuResult(s, d, config, {gain = 0, pass = false, incomplete 
 
   if (live && !s.overtime && !incomplete && !interception && !out && !touchdown && !safety) {
     if (d.clock-seconds<45 && s.awayScore<d.score && s.awayTimeouts>0) {s.awayTimeouts--;reason+=' · CPU TIMEOUT';}
-    // Live units already measured this play. Do not add simulated huddle time.
-    s.defenseTimeout=false;
   }
+  // Live snaps already measure only the play and consume any queued timeout.
+  if (live) s.defenseTimeout = false;
   if (!s.overtime) d.clock = Math.max(0, d.clock - seconds);
   fullRecord(s, 'away', { gain, pass, incomplete, sack, interception, touchdown, quarterback, runner });
   fullLog(s, d, 'away', reason + (touchdown ? ' · TOUCHDOWN +6' : safety ? ' · SAFETY +2' : out ? ' · OUT OF BOUNDS' : ''), interception ? null : gain);

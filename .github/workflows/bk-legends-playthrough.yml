@@ -44,6 +44,11 @@ jobs:
         env:
           BK_LEGENDS_BOSS: '1'
         run: node --import tsx scripts/bk-legends-playthrough.mjs
+      - name: Verify the defensive timeout in the Legends playbook
+        timeout-minutes: 4
+        env:
+          BK_LEGENDS_TIMEOUT: '1'
+        run: node --import tsx scripts/bk-legends-playthrough.mjs
       - name: Play campaign challenges in order
         timeout-minutes: 60
         env:
@@ -58,4 +63,5 @@ jobs:
             artifacts/bk-legends-late-starts/
             artifacts/bk-legends-ghost/
             artifacts/bk-legends-boss/
+            artifacts/bk-legends-timeout/
           if-no-files-found: ignore
