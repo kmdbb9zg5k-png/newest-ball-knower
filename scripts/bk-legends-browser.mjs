@@ -73,29 +73,63 @@ try {
       await page.getByRole('heading', { name: 'Find Your Receiver', exact: true }).waitFor();
     }
     await page.setViewportSize({ width, height: 844 });
-    await page.evaluate(() => {
+    const complete = width === 320 ? 10 : width === 390 ? 9 : 79;
+    await page.evaluate(complete => {
       const key = Object.keys(localStorage).find(item => item.startsWith('bk-legends-v1:'));
       const save = JSON.parse(localStorage.getItem(key));
-      localStorage.setItem(key, JSON.stringify({ ...save, complete: 10, coins: 10000 }));
-    });
+      const chapterClaims = complete === 79 ? [0, 1, 2, 3, 4, 5, 6] : [];
+      localStorage.setItem(key, JSON.stringify({ ...save, complete, coins: 10000, chapterClaims }));
+    }, complete);
     await page.reload();
     await openLegends();
-    await page.getByRole('heading', { name: 'First and Ten', exact: true }).waitFor();
     const rewards = page.getByRole('region', { name: 'Unclaimed chapter packs' });
-    await rewards.getByText('Training Camp Pack', { exact: true }).click();
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-    await rewards.getByRole('button', { name: 'Claim', exact: true }).first().click();
-    await rewards.waitFor({ state: 'hidden' });
+    const chapterName = complete === 79 ? 'Legacy Game' : 'Training Camp';
+    const nextHeading = complete === 79 ? 'Road to Legend complete' : 'First and Ten';
+    if (complete === 10) {
+      await page.getByRole('heading', { name: nextHeading, exact: true }).waitFor();
+      await rewards.getByText('Training Camp Pack', { exact: true }).click();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await rewards.getByRole('button', { name: 'Claim', exact: true }).first().click();
+      await rewards.waitFor({ state: 'hidden' });
+    } else {
+      if (width === 390) await page.setViewportSize({ width: 844, height: 390 });
+      await page.getByRole('button', { name: 'Play challenge' }).click();
+      const frame = page.locator('iframe[title="BK Legends 3D football field"]');
+      await frame.contentFrame().locator('#breakHuddle').waitFor({ timeout: 45000 });
+      const contents = await (await frame.elementHandle()).contentFrame();
+      await contents.evaluate(() => {
+        const token = new URLSearchParams(location.search).get('bkLegends');
+        parent.postMessage({ type: 'bk-legends-result', token,
+          result: { homeScore: 28, awayScore: 21, passYards: 45, rushYards: 15, plays: 3 } }, location.origin);
+      });
+      const result = page.getByRole('dialog');
+      await result.getByText('+1,000 BK Coins', { exact: true }).waitFor();
+      for (const name of [chapterName + ' Pack', ...(complete === 79 ? ['Legacy Pack'] : [])]) {
+        const pack = result.locator('details').filter({ has: page.getByText('Claim ' + name, { exact: true }) });
+        await pack.locator('summary').click();
+        assert.equal(await pack.getByRole('button', { name: 'Claim', exact: true }).count(), 3);
+        assert.ok(await result.locator('.bkl-field-result').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+        await pack.getByRole('button', { name: 'Claim', exact: true }).first().click();
+        const summary = result.getByText(name + ' claimed', { exact: true });
+        await summary.waitFor();
+        assert.equal(await summary.evaluate(node => node === document.activeElement), true);
+      }
+      await result.getByRole('button', { name: 'Back to BK Legends' }).click();
+      assert.match(await page.locator('.bkl-header').innerText(), /11,000/);
+      await page.setViewportSize({ width, height: 844 });
+    }
     await page.reload();
     await openLegends();
-    await page.getByRole('heading', { name: 'First and Ten', exact: true }).waitFor();
+    await page.getByRole('heading', { name: nextHeading, exact: true }).waitFor();
+    if (complete === 79) await page.getByText('Legacy Pack claimed.', { exact: true }).waitFor();
     assert.equal(await rewards.count(), 0);
-    await page.getByRole('button', { name: /Training Camp/ }).click();
+    const chapter = page.getByRole('button', { name: new RegExp(chapterName) });
+    if ((await chapter.getAttribute('aria-expanded')) !== 'true') await chapter.click();
     await page.getByText('Chapter Pack claimed.', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
     await page.close();
   }
-  console.log('BK Legends browser: 320px, 390px and 1280px; starter, roster, packs, real field snap, result delivery, and saved chapter rewards.');
+  console.log('BK Legends browser: starter, roster, packs, real field snap, campaign and final-whistle claims, and reward persistence across mobile and desktop.');
 } finally {
   await browser.close();
 }
