@@ -23,6 +23,7 @@ import { ModeGuide } from "./ModeGuide";
 import { MODE_HELP } from "./modeHelpContent";
 import { loadUserState, saveUserState } from "./userStateCloud";
 import { ModalPortal } from "./ModalPortal";
+import { normalizeFantasyWatchlist } from "./fantasyWatchlist";
 import { loadFantasyRankings } from "./fantasyRankingsCloud";
 import type { FantasyRanking } from "./fantasyRankingsCloud";
 import { PLAYERS_DATABASE, KNOWN_PLAYERS_DATABASE } from "./players";
@@ -108,9 +109,9 @@ export const FantasyHub: React.FC<FantasyHubProps> = ({
   const [publicMatchError, setPublicMatchError] = useState<string | null>(null);
   const [watchlist, setWatchlist] = useState<string[]>(() => {
     try {
-      return JSON.parse(
+      return normalizeFantasyWatchlist(JSON.parse(
         localStorage.getItem("bk-fantasy-watchlist-v1") || "[]",
-      );
+      ));
     } catch {
       return [];
     }
@@ -175,7 +176,7 @@ export const FantasyHub: React.FC<FantasyHubProps> = ({
         if (!active) return;
         // Replay choices made while this read was in flight over the restored
         // list. A slow response must not undo a star the user just tapped.
-        let next = Array.isArray(cloud) ? cloud.filter(id => typeof id === 'string') : watchlistValue.current;
+        let next = Array.isArray(cloud) ? normalizeFantasyWatchlist(cloud) : watchlistValue.current;
         const edited = pendingWatchEdits.current.size > 0;
         for (const [id, wanted] of pendingWatchEdits.current) {
           next = wanted ? [...new Set([...next, id])] : next.filter(item => item !== id);
