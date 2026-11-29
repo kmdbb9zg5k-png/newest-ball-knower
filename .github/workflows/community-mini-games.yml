@@ -16,6 +16,7 @@ on:
       - 'scripts/football-arena*'
       - 'scripts/football-scouting-browser.mjs'
       - 'scripts/check-five-minute.mjs'
+      - 'scripts/check-five-minute-tendencies.mjs'
       - 'public/football-arena-bridge.js'
       - 'scripts/*control*'
       - 'scripts/*ghost*'
@@ -64,6 +65,7 @@ jobs:
           node --import tsx scripts/competition-rules-check.ts
           node scripts/football-arena-check.mjs
           node scripts/check-five-minute.mjs
+          node scripts/check-five-minute-tendencies.mjs
           node scripts/check-football-flow.mjs
           node scripts/check-reference-contact.mjs
           node scripts/dash-ghost-check.mjs
