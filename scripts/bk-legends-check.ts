@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   CAMP_BOSS, CAMP_BOSS_REWARDS, CAMPAIGN, CARD_BY_ID, CHAPTERS, FIRST_CLEAR_COINS, GHOST_SCENARIO, PACK_POSITIONS, POSITIONS, TRAINING, boostPack, buyPack, chapterChoices, claimBossReward, claimChapter,
   claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, gameSquad, initialLegends, isLegendsResult, openStarter,
-  ghostTraitWins, loadLegends, packOptionCount, packTier, playerOverall, recordClear, revealPack, trainCard, trainingCost, type LegendsResult,
+  ghostTraitWins, loadLegends, packOptionCount, packTier, playerOverall, recordClear, revealPack, swapIncompletePack, trainCard, trainingCost, type LegendsResult,
 } from '../bkLegends';
 import { finishLegendsGhost, readLegendsField, setLegendsStart } from '../public/play-moment-3d/legends-field.js';
 import { fullCpuPlay, fullCpuResult, fullSession } from '../public/play-moment-3d/five-minute.js';
@@ -172,6 +172,57 @@ const revealedLegendary = revealPack(legendary, () => 0);
 assert.equal(new Set(revealedLegendary.pack?.choices).size, 3);
 assert.ok(revealedLegendary.pack?.choices?.every(id => CARD_BY_ID.get(id)!.overall >= 90));
 assert.ok(packOptionCount('QB', 'legendary') < 3);
+
+// A purchased reveal can outlive catalog entries. Recovery reserves surviving
+// offers (even a grandfathered one), respects tier/position and never charges.
+const originalChoices = revealedLegendary.pack!.choices!;
+const grandfathered = [...CARD_BY_ID.values()].find(card => card.position === 'WR' && card.overall < 90)!.id;
+for (const staleChoices of [
+  ['retired-a', grandfathered, originalChoices[2]],
+  ['retired-a', 'retired-b', 'retired-c'],
+  [originalChoices[0], originalChoices[0], originalChoices[2]],
+]) {
+  const saved = { ...revealedLegendary, pack: { ...revealedLegendary.pack!, choices: staleChoices } };
+  const recovered = restore(saved);
+  const choices = recovered.pack!.choices!;
+  assert.equal(new Set(choices).size, 3);
+  for (const [slot, id] of choices.entries()) {
+    if (staleChoices.indexOf(id) === slot && CARD_BY_ID.has(id)) continue;
+    const replacement = CARD_BY_ID.get(id)!;
+    assert.equal(replacement.position, 'WR');
+    assert.ok(replacement.overall >= 90);
+  }
+  for (const [slot, id] of staleChoices.entries()) {
+    if (CARD_BY_ID.has(id) && staleChoices.indexOf(id) === slot) assert.equal(choices[slot], id);
+  }
+  assert.deepEqual(restore(saved), recovered);
+  assert.deepEqual(restore(recovered), recovered);
+  assert.equal(recovered.coins, saved.coins);
+  assert.deepEqual(recovered.owned, saved.owned);
+  assert.equal(claimPack(recovered, 'retired-a'), recovered);
+  assert.equal(swapIncompletePack(recovered, 'HB'), recovered);
+  assert.equal(claimPack(recovered, choices[0]).owned[choices[0]].copies, (saved.owned[choices[0]]?.copies ?? 0) + 1);
+}
+assert.deepEqual(restore(revealedLegendary), revealedLegendary);
+for (const tier of ['retired-tier', '__proto__', 'toString']) {
+  const malformed = restore({ ...directElite, pack: { ...directElite.pack, tier, choices: 'invalid reveal' } });
+  assert.equal(malformed.coins, directElite.coins);
+  assert.deepEqual(malformed.lineup, directElite.lineup);
+  assert.equal(packTier(malformed.pack!), 'elite');
+  assert.equal(malformed.pack?.choices?.length, 3);
+}
+const thinPack = restore({ ...revealedLegendary, pack: {
+  ...revealedLegendary.pack, position: 'QB', choices: ['retired-a', 'retired-b', 'retired-c'],
+} });
+assert.equal(thinPack.pack!.choices!.length, packOptionCount('QB', 'legendary'));
+assert.deepEqual(restore(thinPack), thinPack);
+const swapped = swapIncompletePack(thinPack, 'WR');
+assert.equal(swapped.coins, thinPack.coins);
+assert.equal(swapped.pack?.tier, 'legendary');
+assert.equal(swapped.pack?.position, 'WR');
+assert.equal(swapped.pack?.choices, undefined);
+assert.equal(swapIncompletePack(swapped, 'WR'), swapped);
+assert.equal(revealPack(swapped).pack?.choices?.length, 3);
 
 
 assert.equal(claimChapter(first, 0, chapterChoices(0)[0]), first);
