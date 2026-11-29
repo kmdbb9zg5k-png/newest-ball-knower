@@ -232,6 +232,8 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
         }
       }}/>)}</div>
   </div>;
+  const nextAfterWin = outcome?.saveStatus === 'saved' && attempt && attempt.scenario.id >= 0 &&
+    next?.id === attempt.scenario.id + 1 ? next : undefined;
   const resultPacks = outcome?.saveStatus === 'saved' && attempt && attempt.scenario.id % 10 === 9
     ? [Math.floor(attempt.scenario.id / 10), ...(attempt.scenario.id === CAMPAIGN.length - 1 ? [CHAPTERS.length] : [])]
     : [];
@@ -532,7 +534,8 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
         {notice && <p className="bkl-notice" role="status">{notice}</p>}
         {outcome.saveStatus === 'unavailable' && <button className="bkl-gold" onClick={retryResultSave}>Retry saving result</button>}
         {(ghostAttempt || !outcome.passed) && outcome.saveStatus !== 'unavailable' && <button onClick={() => launch(attempt.scenario)}>{ghostAttempt && outcome.passed ? 'Play again' : 'Try again'}</button>}
-        <button className="bkl-gold" onClick={requestLeave}>Back to BK Legends</button>
+        {nextAfterWin && <button className="bkl-gold" onClick={() => launch(nextAfterWin)}>Play next · {nextAfterWin.title}</button>}
+        <button className={nextAfterWin ? undefined : 'bkl-gold'} onClick={requestLeave}>Back to BK Legends</button>
       </div> : fieldFailed ? <div className="bkl-field-result"><h2>The field couldn’t load</h2><button className="bkl-gold" onClick={() => launch(attempt.scenario)}>Try again</button></div>
         : <iframe key={attempt.token} ref={field} inert={confirmLeave} title="BK Legends 3D football field" src={fieldUrl(attempt)} allow="fullscreen; autoplay"/>}
       {confirmLeave && <dialog className="bkl-leave" ref={leaveDialog} aria-labelledby="bkl-leave-title" aria-describedby="bkl-leave-description"

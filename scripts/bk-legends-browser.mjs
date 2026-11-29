@@ -64,7 +64,11 @@ try {
         parent.postMessage(message, location.origin);
       });
       await page.getByRole('heading', { name: 'Challenge cleared' }).waitFor();
-      await page.getByRole('button', { name: 'Back to BK Legends' }).click();
+      await page.getByRole('button', { name: 'Play next · Find Your Receiver' }).click();
+      const second = page.getByRole('dialog', { name: 'Find Your Receiver' });
+      await second.locator('iframe').contentFrame().locator('#breakHuddle').waitFor({ timeout: 45000 });
+      await second.getByRole('button', { name: 'Leave challenge' }).click();
+      await page.getByRole('dialog', { name: 'Leave this challenge?' }).getByRole('button', { name: 'Leave challenge' }).click();
       await page.getByText('1 / 80 complete', { exact: true }).waitFor();
       assert.match(await page.locator('.bkl-header').innerText(), /1,000/);
       await page.reload();
@@ -104,6 +108,7 @@ try {
       });
       const result = page.getByRole('dialog');
       await result.getByText('+1,000 BK Coins', { exact: true }).waitFor();
+      assert.equal(await result.getByRole('button', { name: /^Play next · / }).count(), complete === 79 ? 0 : 1);
       for (const name of [chapterName + ' Pack', ...(complete === 79 ? ['Legacy Pack'] : [])]) {
         const pack = result.locator('details').filter({ has: page.getByText('Claim ' + name, { exact: true }) });
         await pack.locator('summary').click();
