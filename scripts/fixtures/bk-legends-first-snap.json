@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "rulesHash": "a02bce9cdf164589b4e0bf2d5a729432b5c2f7a40795214db9a339bd9e09b859",
+  "seed": 175,
+  "traces": [
+    {
+      "name": "on-time kick",
+      "controls": [
+        [0, "fullFieldGoal"],
+        [0, "unitKickButton"],
+        [45, "unitKickButton"],
+        [345, "unitKickButton"],
+        [390, "unitKickButton"],
+        [870, "unitSimBook"],
+        [870, "unitSimBook"],
+        [870, "unitSimBook"],
+        [870, "unitSimBook"],
+        [870, "fullFieldGoal"],
+        [870, "unitKickButton"],
+        [915, "unitKickButton"],
+        [1215, "unitKickButton"],
+        [1260, "unitKickButton"],
+        [1740, "unitSimBook"]
+      ],
+      "endTick": 1740,
+      "expected": {
+        "homeScore": 27,
+        "awayScore": 21,
+        "passYards": 0,
+        "rushYards": 0,
+        "plays": 7,
+        "clock": 0,
+        "cleared": true
+      }
+    },
+    {
+      "name": "early kick",
+      "controls": [
+        [0, "fullFieldGoal"],
+        [0, "unitKickButton"],
+        [3, "unitKickButton"],
+        [303, "unitSimBook"],
+        [303, "unitSimBook"],
+        [303, "unitSimBook"],
+        [843, "fullFieldGoal"],
+        [843, "unitKickButton"],
+        [888, "unitKickButton"],
+        [1188, "unitSimBook"],
+        [1188, "unitSimBook"],
+        [1188, "unitSimBook"],
+        [1188, "unitSimBook"],
+        [1188, "unitSimBook"]
+      ],
+      "endTick": 1548,
+      "expected": {
+        "homeScore": 24,
+        "awayScore": 28,
+        "passYards": 0,
+        "rushYards": 0,
+        "plays": 9,
+        "clock": 0,
+        "cleared": false
+      }
+    }
+  ]
+}
