@@ -39,6 +39,11 @@ jobs:
         env:
           BK_LEGENDS_GHOST: '1'
         run: node --import tsx scripts/bk-legends-playthrough.mjs
+      - name: Beat Summit Blitz and claim one specialist
+        timeout-minutes: 10
+        env:
+          BK_LEGENDS_BOSS: '1'
+        run: node --import tsx scripts/bk-legends-playthrough.mjs
       - name: Play campaign challenges in order
         timeout-minutes: 60
         env:
@@ -52,4 +57,5 @@ jobs:
             artifacts/bk-legends-playthrough/
             artifacts/bk-legends-late-starts/
             artifacts/bk-legends-ghost/
+            artifacts/bk-legends-boss/
           if-no-files-found: ignore

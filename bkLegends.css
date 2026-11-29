@@ -30,6 +30,13 @@
 .bkl-starting-situation dt{color:var(--bkl-muted);font-size:.78rem}
 .bkl-starting-situation dd{margin:2px 0 0;font-weight:700}
 .bkl .bkl-ghost{border-color:#95743b}
+.bkl .bkl-boss{border-color:#bf6944;background:linear-gradient(90deg,#20100fee,#25120bd4 62%,#24150fa8),url('/images/bk-legends-campaign.webp') center 52%/cover}
+.bkl-boss>.bkl-kicker,.bkl-boss-options .bkl-kicker{color:#ffd096}
+.bkl .bkl-boss h2{font-size:clamp(1.8rem,7vw,3.25rem);line-height:1;text-transform:uppercase;letter-spacing:-.04em}
+.bkl-boss-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px}
+.bkl-boss-options article{display:grid;gap:6px;padding:12px;border:1px solid #8b5040;border-radius:10px;background:#180e0de6}
+.bkl-boss-options h4{margin:0;font-size:1.08rem}
+.bkl-boss-options button{width:100%}
 .bkl-ghost-summary summary{min-height:44px;padding:10px 0;color:var(--bkl-gold);cursor:pointer}
 .bkl-ghost-summary ol{display:grid;gap:6px;margin:0;padding-inline-start:24px}
 .bkl-ghost-summary li time{margin-inline-start:10px;color:var(--bkl-muted);font-variant-numeric:tabular-nums}
