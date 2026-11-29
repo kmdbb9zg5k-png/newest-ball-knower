@@ -17,7 +17,7 @@ export type Position = typeof POSITIONS[number];
 export const PACK_POSITIONS: Position[] = ['QB', 'HB', 'WR', 'TE', 'LT', 'EDGE', 'LB', 'CB', 'S', 'K'];
 const starterTeam = MINI_TEAMS.find(team => team.abbr === 'JCY')!;
 const teamPlayers = (team: typeof starterTeam) => [...team.lineup, team.fullback, team.kicker, team.punter];
-const cards = MINI_TEAMS.flatMap(team => teamPlayers(team).map((player, index) => ({ ...player, position: POSITIONS[index] })));
+const cards = MINI_TEAMS.flatMap(team => teamPlayers(team).map((player, index) => ({ ...player, team: team.name, position: POSITIONS[index] })));
 export const CARD_BY_ID = new Map(cards.map(card => [card.id, card]));
 const cardOrder = (a: typeof cards[number], b: typeof cards[number]) => b.overall - a.overall || a.id.localeCompare(b.id);
 const starterIds = teamPlayers(starterTeam).map(player => player.id);
@@ -190,12 +190,23 @@ export function playerOverall(state: LegendsState, id: string) {
 export function squadOverall(state: LegendsState) {
   return state.lineup.length ? Math.round(state.lineup.reduce((sum, id) => sum + playerOverall(state, id), 0) / state.lineup.length) : 0;
 }
+export const PASSING_CHEMISTRY_BONUS = 1;
+export function linkedReceivers(state: LegendsState) {
+  const quarterback = CARD_BY_ID.get(state.lineup[POSITIONS.indexOf('QB')]);
+  if (quarterback?.position !== 'QB') return [];
+  return state.lineup.filter((id, index) => {
+    const receiver = CARD_BY_ID.get(id);
+    return POSITIONS[index] === 'WR' && receiver?.position === 'WR' && receiver.team === quarterback.team;
+  });
+}
 export function gameSquad(state: LegendsState) {
+  const linked = linkedReceivers(state);
   const players = state.lineup.map(id => {
     const card = CARD_BY_ID.get(id)!;
     const boost = playerOverall(state, id) - card.overall;
     const attributes = Object.fromEntries(Object.entries(card.attributes).filter((entry): entry is [string, number] => typeof entry[1] === 'number')
       .map(([key, rating]) => [key, Math.min(97, rating + boost)]));
+    if (linked.includes(id)) attributes.receiving = Math.min(97, attributes.receiving + PASSING_CHEMISTRY_BONUS);
     if (ghostTraitWins(state, id) === GHOST_TRAIT_WINS && typeof attributes.receiving === 'number') {
       attributes.receiving = Math.min(97, attributes.receiving + GHOST_TRAIT_BONUS);
     }
