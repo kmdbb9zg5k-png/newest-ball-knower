@@ -14,6 +14,8 @@ on:
       - 'scripts/game-gear-browser.mjs'
       - 'scripts/*competition*'
       - 'scripts/football-arena*'
+      - 'scripts/football-scouting-browser.mjs'
+      - 'scripts/check-five-minute.mjs'
       - 'public/football-arena-bridge.js'
       - 'scripts/*control*'
       - 'scripts/*ghost*'
@@ -76,7 +78,7 @@ jobs:
       # with a small parallel batch so the complete release review can finish.
       max-parallel: 4
       matrix:
-        suite: [mini-mode-tabs, football-arena, athlete-garments, game-gear, athlete-tattoos, athlete-wardrobe, locker-commerce, player-clothing-locker, official-combine-results, my-player-draft-combine, my-player-tabs, athlete-creator, career-athlete-creator, mini-challenges, athlete-locker, control-settings, dash-ghost, competition-arena, my-player-field, full-game-control-settings, presentation-clock]
+        suite: [mini-mode-tabs, football-arena, football-scouting, athlete-garments, game-gear, athlete-tattoos, athlete-wardrobe, locker-commerce, player-clothing-locker, official-combine-results, my-player-draft-combine, my-player-tabs, athlete-creator, career-athlete-creator, mini-challenges, athlete-locker, control-settings, dash-ghost, competition-arena, my-player-field, full-game-control-settings, presentation-clock]
     steps:
       - uses: actions/checkout@v4
         with:
