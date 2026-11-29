@@ -57,7 +57,7 @@
     "check:phase4-owner": "node --import tsx scripts/phase4-owner-postseason-check.ts",
     "check:solo-fictional": "node --import tsx scripts/solo-fictional-universe-check.ts",
     "check:solo-fantasy": "node --import tsx scripts/solo-fantasy-league-check.ts",
-    "check:franchise-interactions": "node --import tsx scripts/franchise-interactions-check.ts",
+    "check:franchise-interactions": "node --import tsx scripts/franchise-interactions-check.ts && node --import tsx scripts/franchise-contracts-check.ts && node --import tsx scripts/franchise-news-check.ts && node --import tsx scripts/franchise-history-check.ts",
     "check:player-headshots": "node --import tsx scripts/player-headshot-rights-check.ts",
     "check:final-release": "node --import tsx scripts/final-release-hardening-check.ts",
     "check:ios-release": "node scripts/ios-app-store-release-check.mjs",

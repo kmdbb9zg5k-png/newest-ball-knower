@@ -71,9 +71,9 @@ export function buildFranchiseRookieClass(year: number): FranchiseRookieProspect
     const uncertainty = draw(year, index, 'confidence', 10);
     const confidence = uncertainty >= 7 ? 'High' : uncertainty >= 3 ? 'Medium' : 'Low';
     const grade = index === generational
-      ? 98 + draw(year, index, 'blue-chip', 2)
-      : index === bust ? 95 + draw(year, index, 'bust-stock', 3)
-      : Math.min(97, 96 - Math.floor(index * .13) + draw(year, index, 'stock', 7) - 3);
+      ? 95 + draw(year, index, 'blue-chip', 5)
+      : index === bust ? 95 + draw(year, index, 'bust-stock', 5)
+      : Math.min(99, 96 - Math.floor(index * .13) + draw(year, index, 'stock', 7) - 3);
     const speed = Math.min(99, BASE_SPEED[position] + draw(year, index, 'combine-speed', 15) - 7 + (index === generational ? 6 : 0));
     return { id: `rookie-${year}-${index}-${first}-${last}`.toLowerCase(), name: `${first} ${last}`, position, school, grade, confidence, speed };
   }).sort((first, second) => second.grade - first.grade || first.name.localeCompare(second.name));

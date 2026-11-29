@@ -15,7 +15,7 @@ for(const viewport of [{width:390,height:844},{width:844,height:390}]){
   window.applied=0;window.simulations=0;document.documentElement.style.overflow='auto';
   localStorage.setItem('ballknower_solo_run_v2',JSON.stringify({roster:[{id:'cap-player'}],weeks:[]}));
   localStorage.setItem('ballknower_solo_franchise_v2:season',JSON.stringify({sentinel:true,weeks:[]}));
-  document.querySelector('#sim').onclick=()=>{window.simulations++;if(window.delaySave)return;localStorage.setItem('ballknower_solo_run_v2',JSON.stringify({weeks:[{game:{homeMemberId:'solo-user',awayMemberId:'opponent',homeScore:10,awayScore:20},playerLines:[]}]}));document.querySelector('#sim').remove()};
+  document.querySelector('#sim').onclick=()=>{window.simulations++;if(window.delaySave)return;localStorage.setItem('ballknower_solo_run_v2',JSON.stringify({weeks:[{game:{homeMemberId:'solo-user',awayMemberId:'opponent',homeScore:10,awayScore:20},won:false,playerLines:[]}],interactions:{coaching:{active:{id:'bennett',wins:0,losses:1}}}}));document.querySelector('#sim').remove()};
   window.addEventListener('bk-play-moment-applied',()=>window.applied++);
   </script><script src="/bridge.js"></script>`});
  });
@@ -34,6 +34,7 @@ for(const viewport of [{width:390,height:844},{width:844,height:390}]){
  assert.equal(await page.evaluate(()=>window.simulations),1);
  const save=await page.evaluate(()=>JSON.parse(localStorage.getItem('ballknower_solo_run_v2')));
  assert.equal(save.weeks[0].game.winnerId,'solo-user');assert.equal(save.weeks[0].won,true);
+ assert.deepEqual(save.interactions.coaching.active,{id:'bennett',wins:1,losses:0},'Coach record follows the playable result');
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ballknower_solo_franchise_v2:season')).sentinel),true,'Unrelated save unchanged');
  // A delayed completion is abandoned when its owning mode unmounts.
  await page.goto('http://bridge.test/');frame=await open();await page.evaluate(()=>window.delaySave=true);await send(frame,result);

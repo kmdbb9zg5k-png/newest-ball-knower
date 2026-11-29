@@ -186,6 +186,7 @@ assert.deepEqual(restoreFranchiseRookiePicks([oldSave], rookie2027), [oldPick], 
 assert.deepEqual(restoreFranchiseRookiePicks([oldSave, oldSave], rookie2027), []);
 
 let generationalClasses = 0;
+let highGradesWithoutEliteTalent = 0;
 for (let year = 2027; year < 2060; year++) {
   const rookieClass = buildFranchiseRookieClass(year);
   assert.equal(new Set(rookieClass.map(prospect => prospect.name)).size, 256);
@@ -195,6 +196,7 @@ for (let year = 2027; year < 2060; year++) {
   const elites = earlyPlayers.filter(player => player.ovr >= 89);
   assert.ok(elites.length <= 1);
   generationalClasses += elites.length;
+  highGradesWithoutEliteTalent += earlyPlayers.filter(player => player.franchiseRookie!.scoutingGrade >= 98 && player.ovr < 89).length;
   assert.ok(earlyPlayers.some(player => player.franchiseRookie!.scoutingGrade >= 90 && player.ovr <= 65), 'An early prospect can disappoint.');
   const dayThree = order.find(pick => pick.ownerTeam === franchiseTeam.abbr && pick.round === 6)!;
   const priorUserPicks = order.filter(pick => pick.ownerTeam === franchiseTeam.abbr && pick.overall < dayThree.overall).length;
@@ -209,4 +211,5 @@ for (let year = 2027; year < 2060; year++) {
   assert.equal(developFranchiseRookies([developed], year + 4)[0], developed, 'Reloading the same year cannot repeat growth.');
 }
 assert.equal(generationalClasses, 3, 'A generational player appears once per 11-year period.');
+assert.ok(highGradesWithoutEliteTalent > 0, 'A top scout grade does not expose hidden generational talent.');
 console.log('PASS rookie classes: traded pick slots, persistent CPU board, old saves, prospect error, rare elites and late-round development.');
