@@ -153,6 +153,8 @@ const draftOrder = buildFranchiseRookieDraftOrder(2027, franchiseTeam.abbr, 4, t
   { year: 2027, round: 2, originalTeam: teams[1], ownerTeam: franchiseTeam.abbr },
 ]);
 assert.equal(draftOrder.length, 224);
+assert.equal(buildFranchiseRookieDraftOrder(2027, franchiseTeam.abbr, 4, teams, [])
+  .filter(pick => pick.ownerTeam === franchiseTeam.abbr).length, 0, 'An explicit empty inventory never grants extra draft picks.');
 const owned = draftOrder.filter(pick => pick.ownerTeam === franchiseTeam.abbr);
 assert.deepEqual(owned.map(pick => pick.round), [2, 2, 3, 4, 5, 6, 7], 'Traded picks are addressed by their overall slots.');
 const draftRoster = buildSoloTeamRoster(franchiseTeam.abbr);

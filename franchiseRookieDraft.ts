@@ -104,7 +104,8 @@ export function buildFranchiseRookieDraftOrder(
   others.splice(Math.min(others.length, Math.max(0, 3 + wins * 2)), 0, userTeam);
   const owners = new Map(assets?.filter(asset => asset.year === year).map(asset => [`${asset.round}:${asset.originalTeam}`, asset.ownerTeam]));
   return franchiseDraftRounds.flatMap(round => others.map((originalTeam, index) => ({
-    year, round, originalTeam, ownerTeam: owners.get(`${round}:${originalTeam}`) ?? originalTeam,
+    year, round, originalTeam,
+    ownerTeam: owners.get(`${round}:${originalTeam}`) ?? (assets?.length === 0 && originalTeam === userTeam ? 'LEGACY_TRADED' : originalTeam),
     slot: index + 1, overall: (round - 1) * others.length + index + 1,
   })));
 }
