@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   CAMP_BOSS, CAMP_BOSS_REWARDS, CAMPAIGN, CARD_BY_ID, CHAPTERS, FIRST_CLEAR_COINS, GHOST_SCENARIO, PACK_POSITIONS, POSITIONS, TRAINING, boostPack, buyPack, chapterChoices, claimBossReward, claimChapter,
   claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, exchangeCost, gameSquad, initialLegends, isLegendsResult, openStarter,
-  ghostTraitWins, loadLegends, packOptionCount, packTier, playerOverall, recordClear, revealPack, swapIncompletePack, trainCard, trainingCost, type LegendsResult,
+  ghostTraitWins, loadLegends, packOptionCount, packTier, playerOverall, recordClear, revealPack, swapIncompletePack, trainCard, trainingCost, trainingOffer, type LegendsResult,
 } from '../bkLegends';
 import { finishLegendsGhost, readLegendsField, setLegendsStart } from '../public/play-moment-3d/legends-field.js';
 import { fullCpuPlay, fullCpuResult, fullSession } from '../public/play-moment-3d/five-minute.js';
@@ -276,7 +276,14 @@ assert.equal(state.lineup[7], card);
 for (let i = 0; i < 8; i++) state = recordClear(state, TRAINING[0], passing, state.lineup);
 assert.equal(state.training, 800);
 const initial = playerOverall(state, card);
-const level2 = trainCard(state, card);
+const offer = trainingOffer(state, 7)!;
+assert.deepEqual(offer, { id: card, slot: 7, cost: 200, overall: initial, nextOverall: Math.min(99, initial + 4) });
+const switched = { ...state, lineup: [...state.lineup] };
+[switched.lineup[7], switched.lineup[8]] = [switched.lineup[8], switched.lineup[7]];
+assert.equal(trainCard(switched, card, offer), switched);
+const level2 = trainCard(state, card, offer);
+const eligibleNext = { ...level2, owned: { ...level2.owned, [card]: { ...level2.owned[card], clears: 3 } } };
+assert.equal(trainCard(eligibleNext, card, offer), eligibleNext);
 assert.equal(playerOverall(level2, card), initial + 4);
 assert.equal(trainingCost(level2, card), 400);
 assert.equal(trainCard(level2, card), level2);

@@ -181,8 +181,11 @@ function baseOverall(state: LegendsState, id: string) {
   const overall = CARD_BY_ID.get(id)?.overall ?? 0;
   return state.owned[id]?.starter ? Math.min(overall, STARTER_MAX_OVERALL) : overall;
 }
+function overallAtLevel(state: LegendsState, id: string, level: number) {
+  return Math.min(99, baseOverall(state, id) + 4 * level);
+}
 export function playerOverall(state: LegendsState, id: string) {
-  return Math.min(99, baseOverall(state, id) + 4 * (state.owned[id]?.level ?? 0));
+  return overallAtLevel(state, id, state.owned[id]?.level ?? 0);
 }
 export function squadOverall(state: LegendsState) {
   return state.lineup.length ? Math.round(state.lineup.reduce((sum, id) => sum + playerOverall(state, id), 0) / state.lineup.length) : 0;
@@ -269,9 +272,17 @@ export function trainingCost(state: LegendsState, id: string) {
   const ceiling = baseOverall(state, id) >= 90 ? 3 : 2;
   return owned.level < ceiling ? 200 + owned.level * 200 : null;
 }
-export function trainCard(state: LegendsState, id: string) {
+export function trainingOffer(state: LegendsState, slot: number) {
+  const id = state.lineup[slot];
+  const cost = trainingCost(state, id);
+  if (cost === null) return null;
+  return { slot, id, cost, overall: playerOverall(state, id), nextOverall: overallAtLevel(state, id, state.owned[id].level + 1) };
+}
+export function trainCard(state: LegendsState, id: string, offer?: NonNullable<ReturnType<typeof trainingOffer>>) {
   const cost = trainingCost(state, id), card = state.owned[id];
   if (cost === null || state.training < cost || (card.level >= 1 && card.clears < 3)) return state;
+  if (offer && (offer.id !== id || state.lineup[offer.slot] !== id || cost !== offer.cost ||
+      playerOverall(state, id) !== offer.overall || overallAtLevel(state, id, card.level + 1) !== offer.nextOverall)) return state;
   return { ...state, training: state.training - cost, owned: { ...state.owned, [id]: { ...card, level: card.level + 1 } } };
 }
 export function packFloor(premium: boolean) { return PACK_TIERS[premium ? 'elite' : 'good'].floor; }
