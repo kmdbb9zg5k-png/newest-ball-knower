@@ -31,8 +31,21 @@ function flattenedRepoResolver(root:string):Plugin{
 export default defineConfig(() => {
   const root = path.resolve(__dirname, '.');
   return {
-    plugins: [flattenedRepoResolver(root), react(), tailwindcss()],
-    build: { rollupOptions: { input: { app: path.join(root, 'index.html'), combine: path.join(root, 'combine.html') } } },
+    plugins: [flattenedRepoResolver(root), react(), tailwindcss(), {
+      name: 'ball-knower-field-character-entry',
+      configureServer(server) {
+        server.middlewares.use((request, _response, next) => {
+          if (request.url === '/assets/bk-field-character.js') request.url = '/field-character.ts';
+          if (request.url === '/assets/bk-game-athlete.js') request.url = '/gameAthletePreference.ts';
+          next();
+        });
+      },
+    }],
+    build: { rollupOptions: {
+      preserveEntrySignatures: 'exports-only',
+      input: { app: path.join(root, 'index.html'), combine: path.join(root, 'combine.html'), fieldCharacter: path.join(root, 'field-character.ts'), gameAthletePreference: path.join(root, 'gameAthletePreference.ts') },
+      output: { entryFileNames: chunk => chunk.name === 'fieldCharacter' ? 'assets/bk-field-character.js' : chunk.name === 'gameAthletePreference' ? 'assets/bk-game-athlete.js' : 'assets/[name]-[hash].js' },
+    } },
     resolve: { alias: { '@': root } },
     server: {
       hmr: process.env.DISABLE_HMR !== 'true',

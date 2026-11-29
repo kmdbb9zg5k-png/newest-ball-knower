@@ -1,3 +1,4 @@
+import GameAthleteSetup from './GameAthleteSetup';
 import { BroadcastStage } from './BroadcastScene';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Crown, Maximize2, Package, Shirt, ShoppingBag, X } from 'lucide-react';
@@ -5,6 +6,7 @@ import { equipLockerItem, fetchLockerExperience, formatStorePrice, LockerState, 
 import { useBallKnower } from './BallKnowerContext';
 import { ModalPortal } from './ModalPortal';
 import { ProgressionProfileCard } from './ProgressionProfileCard';
+import { MemberFirst1000Badge } from './First1000Badge';
 import { ProfilePhotoEditor } from './ProfilePhotoEditor';
 import { ProfileGuide } from './ProfileGuide';
 import './profileLocker.css';
@@ -57,7 +59,7 @@ const PublicLocker: React.FC<{ member: LeagueMember; onBack?: () => void }> = ({
               <span aria-hidden="true"><Maximize2/></span>
             </button>}
           </div>
-          <div className="bk-member-locker-copy"><div>{name}</div><div>League manager · verified Ball Knower profile</div></div>
+          <div className="bk-member-locker-copy"><div><span className="bk-first1000-identity"><span>{name}</span><MemberFirst1000Badge userId={member.userId}/></span></div><div>League manager · verified Ball Knower profile</div></div>
         </section>
       </div>}/>
     </div>
@@ -126,6 +128,7 @@ const LockerSession: React.FC<{ onOpenAuth?: () => void }> = ({ onOpenAuth }) =>
   return <BroadcastStage scene="locker" page="profile" className="bk-profile-page relative isolate min-h-[calc(100dvh-7rem)] overflow-hidden px-3 pb-8 pt-4 sm:px-6 sm:pt-6">
     <div className="mx-auto max-w-5xl">
       <header className="bk-locker-masthead"><div><h1>Profile</h1></div><ProfileGuide/></header>
+      <GameAthleteSetup/>
       <ProgressionProfileCard identity={<div className="bk-profile-identity" data-testid="locker-identity">
         <ProfilePhotoEditor onOpenAuth={onOpenAuth}/>
       </div>}/>

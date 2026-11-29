@@ -51,7 +51,10 @@
 .bkf-drop-includes li::before {content:"✓";display:grid;place-items:center;position:absolute;left:0;top:0;width:17px;height:17px;border:1px solid #f1c36e;border-radius:50%;color:#f1c36e;font-size:11px;font-weight:900;}
 .bkf-drop-footer {display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:15px;border-top:1px solid #c3995763;}
 .bkf-drop-cta {display:flex;align-items:center;justify-content:center;gap:7px;min-height:52px;padding:11px 13px;border:1px solid #ffe0a2;border-radius:12px;background:linear-gradient(125deg,#ffde91,#cf963e);color:#140c05;font-size:clamp(11px,2.9vw,16px);font-weight:950;text-transform:uppercase;box-shadow:0 0 16px #e8ac493f;white-space:nowrap;}
-.bkf-drop-footer>div {display:grid;gap:5px;text-align:right;flex:none;}
+.bkf-drop-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0;flex:1;}
+.bkf-drop-actions .bkf-drop-cta,.bkf-drop-actions .bk-store-add-to-cart {min-width:0;min-height:52px;white-space:normal;}
+.bkf-drop-actions .bkf-drop-cta svg {flex:none;}
+.bkf-drop-price {display:grid;gap:5px;text-align:right;flex:none;}
 .bkf-drop-footer strong {font-family:var(--store-display);font-style:italic;font-size:clamp(20px,5.4vw,34px);color:#f0ca7c;line-height:1;}
 .bkf-drop-footer span {font-size:9px;letter-spacing:.15em;text-transform:uppercase;color:#e8d0aa;}
 .bkf-drop-disclaimer {margin:13px 0 0;color:#c3b39c;font-size:11px;line-height:1.5;text-align:center;}
@@ -130,11 +133,10 @@
 .bk-store-concept-poster.bk-store-character-poster{aspect-ratio:2/3;background:#111;}
 .bk-store-concept-poster.bk-store-character-poster img{width:100%;height:100%;object-fit:contain;transform:none;}
 
-/* Stack the collection action and availability on narrow phones. */
-@media(max-width:420px){
-  .bkf-drop-modal--character .bkf-drop-footer{flex-direction:column;align-items:stretch;}
-  .bkf-drop-modal--character .bkf-drop-footer>div{text-align:center;}
-  .bkf-drop-modal--character .bkf-drop-cta{white-space:normal;}
+/* Keep both actions together and put availability on its own row on phones. */
+@media(max-width:540px){
+  .bkf-drop-footer{flex-direction:column;align-items:stretch;}
+  .bkf-drop-price{text-align:center;}
 }
 
 
@@ -149,3 +151,37 @@
 .bkf-drop-modal--phantom .bkf-drop-hero[data-bkf-photo="poster"]{aspect-ratio:4/5;}
 .bkf-drop-modal--phantom .bkf-drop-hero[data-bkf-photo="realistic"]{aspect-ratio:3/4;background:#98948c;}
 .bkf-drop-modal--phantom .bkf-drop-hero[data-bkf-display="3d"]{background:#151619;}
+
+.bkf-drop-modal--iron-wolf { --store-gold:#d6dce4; border-color:#bcc7d5; }
+.bkf-drop-modal--iron-wolf .bkf-drop-shell { background:linear-gradient(145deg,#1a1d22,#090b0e 65%); }
+.bkf-drop-modal--iron-wolf .bkf-drop-title { color:#eef2f7; text-shadow:0 2px 18px #9eb8d733; }
+
+/* BKF Dee: burgundy and chrome, with squared framing and silver details. */
+.bk-store-dialog.bkf-drop-modal--dee {
+  --store-gold: #f0cbd6;
+  border-color: #b8becb;
+  border-radius: 6px;
+  color: #f7eef2;
+  background: #160c13;
+  box-shadow: 0 0 0 2px #681f38, 0 0 36px #9c295233, inset 0 0 28px #b2bac214;
+}
+.bkf-drop-modal--dee .bkf-drop-shell { background: radial-gradient(ellipse at 55% 0%, #8c234544, transparent 42%), #160c13; }
+.bkf-drop-modal--dee .bkf-drop-brand,
+.bkf-drop-modal--dee .bkf-drop-heading p { color: #e9c8d4; }
+.bkf-drop-modal--dee .bkf-drop-brand small { color: #c5bdcb; }
+.bkf-drop-modal--dee .bkf-drop-close { border-color: #b8becb; border-radius: 4px; background: #32121f; box-shadow: 0 0 10px #9b315030; }
+.bkf-drop-modal--dee h2.bkf-drop-title { color: #edf0f6; text-shadow: 0 2px 16px #b5305840; }
+.bkf-drop-modal--dee .bkf-drop-tabs { border-color: #a8aebb; border-radius: 5px; background: #27101b; }
+.bkf-drop-modal--dee .bkf-drop-tabs button { color: #f0e5ec; border-radius: 3px; }
+.bkf-drop-modal--dee .bkf-drop-tabs button[aria-pressed="true"] { color: #fff6fa; background: linear-gradient(120deg, #8a294a, #58182f); box-shadow: inset 0 1px 0 #d79aaf, 0 1px 14px #87233d40; }
+.bkf-drop-modal--dee .bkf-drop-hero { border-color: #b8becb; border-radius: 4px; box-shadow: inset 0 0 18px #a3adbc18; }
+.bkf-drop-modal--dee .bkf-drop-description,
+.bkf-drop-modal--dee .bkf-drop-includes li { color: #eaddE5; }
+.bkf-drop-modal--dee .bkf-drop-includes h3 span { color: #1d1018; background: linear-gradient(110deg, #edf0f6, #b7becb); }
+.bkf-drop-modal--dee .bkf-drop-includes h3::after { background: linear-gradient(90deg, #bd879c, #77284022); }
+.bkf-drop-modal--dee .bkf-drop-includes li::before { border-color: #d4a2b4; color: #edc9d6; }
+.bkf-drop-modal--dee .bkf-drop-footer { border-color: #a26c824f; }
+.bkf-drop-modal--dee .bkf-drop-cta { border-color: #d3a3b5; border-radius: 4px; color: #fff4f8; background: linear-gradient(120deg, #872747, #59172f); box-shadow: 0 0 14px #a7325733; }
+.bkf-drop-modal--dee .bkf-drop-footer strong { color: #e6d3df; }
+.bkf-drop-modal--dee .bkf-drop-footer span,
+.bkf-drop-modal--dee .bkf-drop-disclaimer { color: #cbb6c3; }

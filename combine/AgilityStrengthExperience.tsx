@@ -5,6 +5,7 @@ import {flushSync} from 'react-dom';
 import {newSkill,startSkill,stepSkill,cutSkill,cutProgress,readSkills,saveSkill,BENCH_SECONDS,benchCue,SHUTTLE_RULESET} from './agility-strength.js';
 import HoldPauseButton from './HoldPauseButton';
 import './combine.css';
+import CombineLoading from './CombineLoading';
 import './skills.css';
 type Athlete={id:string;name:string;position:string;speed:number;acceleration:number;seed:number};
 export default function AgilityStrengthExperience({players,context,onClose,drill,onResult}:{players:Athlete[];context:string;onClose:()=>void;drill:'shuttle'|'bench';onResult?:(stats:Record<string,number>)=>void}){
@@ -21,7 +22,7 @@ export default function AgilityStrengthExperience({players,context,onClose,drill
  useEffect(()=>{
   let gone=false,raf=0,last=0,hud=0;
   import('./scene.js').then(async({createCombineScene})=>{
-   if(gone||!host.current)return;const loaded=await createCombineScene(host.current,run.current.athlete,()=>{if(gone)return;pause();setError('Graphics were interrupted. Retry to resume your session.');},drill);
+   if(gone||!host.current)return;const loaded=await createCombineScene(host.current,run.current.athlete,()=>{if(gone)return;pause();setError('Graphics were interrupted. Retry to resume your session.');},drill,{retry:sceneAttempt>0});
    if(gone){loaded.dispose();return;}scene.current=loaded;loaded.draw(run.current,0);setReady(true);last=performance.now();
    const frame=(now:number)=>{if(gone)return;raf=requestAnimationFrame(frame);const dt=(now-last)/1000;last=now;if(stopped.current||document.hidden)return;
     if(dt>5&&['running','cut','countdown'].includes(run.current.phase)){pause('interruption');return;}
@@ -63,7 +64,8 @@ export default function AgilityStrengthExperience({players,context,onClose,drill
    <div className="skill-athlete"><div><b>{player.name}</b><span>{player.position}</span></div>{players.length>1&&<><button disabled={view.phase!=='idle'} aria-label="Previous athlete" onClick={()=>reset(players[(players.indexOf(player)-1+players.length)%players.length],true)}>‹</button><button disabled={view.phase!=='idle'} aria-label="Next athlete" onClick={()=>reset(players[(players.indexOf(player)+1)%players.length],true)}>›</button></>}</div>
   </section>
  </div>
- {blocked&&<section className="combine-overlay" role="dialog" aria-modal="true" aria-label={error?'Drill unavailable':paused?'Drill paused':terminal?'Drill results':'Loading athlete'}><div className="skill-dialog" ref={modal}><small>BK / {title}</small><h2>{error?'UNAVAILABLE':!ready?'PREPARING':paused?'PAUSED':format(view.score)}</h2>{error?<><p role="alert">{error}</p><button onClick={()=>{pause();setReady(false);setError('');setSceneAttempt(n=>n+1);}}>RETRY DRILL</button></>:!ready?<p>Loading your Combine athlete…</p>:paused?<p>{pauseReason==='background'?'The app moved into the background. Your attempt is held.':pauseReason==='interruption'?'A long interruption stopped play. Your attempt is held.':'Your attempt is held. Resume when you’re ready.'}</p>:<><p>{shuttle?`Run ${view.clock.toFixed(2)}s + penalties ${view.penalty.toFixed(2)}s`:'Set complete. Full extensions counted.'}</p>{shuttle&&<p>{view.cuts.map((c,i)=>`Cut ${i+1}: ${c}`).join(' · ')}</p>}<div className="skill-attempts">{attempts.map((n,i)=><span key={i}>ATTEMPT {i+1}<b>{format(n)}</b></span>)}</div><p>{saved?'Results saved on this device.':'Could not save on this device. Your result is shown above.'}</p></>}
+ {blocked && ready && !error && <section className="combine-overlay" role="dialog" aria-modal="true" aria-label={error?'Drill unavailable':paused?'Drill paused':terminal?'Drill results':'Loading athlete'}><div className="skill-dialog" ref={modal}><small>BK / {title}</small><h2>{error?'UNAVAILABLE':!ready?'PREPARING':paused?'PAUSED':format(view.score)}</h2>{error?<><p role="alert">{error}</p><button onClick={()=>{pause();setReady(false);setError('');setSceneAttempt(n=>n+1);}}>RETRY DRILL</button></>:!ready?<p>Loading your Combine athlete…</p>:paused?<p>{pauseReason==='background'?'The app moved into the background. Your attempt is held.':pauseReason==='interruption'?'A long interruption stopped play. Your attempt is held.':'Your attempt is held. Resume when you’re ready.'}</p>:<><p>{shuttle?`Run ${view.clock.toFixed(2)}s + penalties ${view.penalty.toFixed(2)}s`:'Set complete. Full extensions counted.'}</p>{shuttle&&<p>{view.cuts.map((c,i)=>`Cut ${i+1}: ${c}`).join(' · ')}</p>}<div className="skill-attempts">{attempts.map((n,i)=><span key={i}>ATTEMPT {i+1}<b>{format(n)}</b></span>)}</div><p>{saved?'Results saved on this device.':'Could not save on this device. Your result is shown above.'}</p></>}
  <div className="skill-dialog-actions">{ready&&!error&&(paused?<button onClick={()=>{release();stopped.current=false;setPaused(false);}}>RESUME</button>:<button onClick={()=>reset(player,attempts.length>=2)}>{attempts.length<2?'NEXT ATTEMPT':'NEW SESSION'}</button>)}<button onClick={onClose}>BACK TO COMBINE</button></div></div></section>}
- </main>;
+    {(!ready || error) && <CombineLoading error={error} onBack={onClose} onRetry={()=>{pause();setReady(false);setError('');setSceneAttempt(n=>n+1);}} />}
+  </main>;
 }
