@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   applyFranchiseOpportunities,
+  syncFranchiseInteractions,
+  advanceFranchiseInteractionSeason,
   createFranchiseInteractions,
   ensureFranchiseWeek,
   isFranchiseInteractionState,
@@ -100,6 +102,19 @@ assert.equal(respondToFranchiseScenario(rejected, 'dismiss', roster), rejected);
 assert.notEqual(ensureFranchiseWeek(JSON.parse(JSON.stringify(rejected)), roster, 6).pendingScenario?.kind, 'trade_demand', 'Cooldown survives reload.');
 assert.notEqual(ensureFranchiseWeek(grievanceBase, roster, 5).pendingScenario?.kind, 'trade_demand', 'Healthy players do not demand trades.');
 assert.notEqual(ensureFranchiseWeek(grievance, roster, 5, grievancePlayer.id).pendingScenario?.kind, 'trade_demand', 'Focused career meetings are preserved.');
+
+assert.equal(rejected.tradeRequests?.[grievancePlayer.id]?.status, 'requested');
+const firstOpenWeek = resolveFranchiseWeek(rejected, roster, [], 5, [], false).state;
+const secondOpenWeek = resolveFranchiseWeek(firstOpenWeek, roster, [], 6, [], false).state;
+assert.equal(secondOpenWeek.tradeRequests?.[grievancePlayer.id]?.status, 'practice_holdout');
+assert.equal(secondOpenWeek.tradeRequests?.[grievancePlayer.id]?.weeksOpen, 2);
+assert.equal(resolveFranchiseWeek(secondOpenWeek, roster, [], 6, [], false).state.tradeRequests?.[grievancePlayer.id]?.weeksOpen, 2);
+assert.equal(syncFranchiseInteractions(JSON.parse(JSON.stringify(secondOpenWeek)), roster).tradeRequests?.[grievancePlayer.id]?.status, 'practice_holdout');
+assert.equal(advanceFranchiseInteractionSeason(secondOpenWeek, roster, 2027).tradeRequests?.[grievancePlayer.id]?.status, 'practice_holdout');
+assert.equal(syncFranchiseInteractions(secondOpenWeek, roster.filter(p => p.id !== grievancePlayer.id)).tradeRequests?.[grievancePlayer.id], undefined);
+assert.equal(ratingsWithFranchiseMorale(baseRatings, secondOpenWeek, roster).overall, ratingsWithFranchiseMorale(baseRatings, {...secondOpenWeek, tradeRequests: {}}, roster).overall - 1);
+const reconciliation = { ...secondOpenWeek, relationships: { ...secondOpenWeek.relationships, [grievancePlayer.id]: { ...secondOpenWeek.relationships![grievancePlayer.id], trust: 56 } }, development: { ...secondOpenWeek.development, [grievancePlayer.id]: { ...secondOpenWeek.development[grievancePlayer.id], morale: 56 } } };
+assert.equal(resolveFranchiseWeek(reconciliation, roster, [], 7, [], true).state.tradeRequests?.[grievancePlayer.id], undefined);
 
 const seasonUi = readFileSync(new URL('../FranchiseSeason.tsx', import.meta.url), 'utf8');
 const capUi = readFileSync(new URL('../SoloMode.tsx', import.meta.url), 'utf8');
