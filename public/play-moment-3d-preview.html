@@ -98,7 +98,7 @@ function reportFieldFailure(){
 window.addEventListener('bk-field-runtime-failed', reportFieldFailure);
 document.getElementById('game').addEventListener('webglcontextlost', reportFieldFailure);
 try {
-  const {start}=await import('/play-moment-3d/game.js?v=legends-exit-confirm-1');
+  const {start}=await import('/play-moment-3d/game.js?v=legends-exit-confirm-2');
   await start();
   if (!fieldFailed) reportArenaField('ready');
 } catch(error) {

@@ -440,9 +440,12 @@ try {
       });
       const starters = save.lineup.slice(0, 11).map(playerId => ({ playerId, overall: playerOverall(save, playerId) }));
       assert.deepEqual(actual, { score, awayScore, clock, ball, timeouts, starters }, title);
+      await field.locator('#breakHuddle').focus();
+      assert.ok(await field.locator('#paused').isHidden(), 'field should be running before the prompt');
       await legends.getByRole('button', { name: 'Leave challenge', exact: true }).click();
       const leave = page.getByRole('dialog', { name: 'Leave this challenge?' });
       await leave.getByRole('button', { name: 'Keep playing' }).click();
+      assert.ok(await field.locator('#paused').isHidden(), 'Keep playing must not require a second resume');
       assert.equal(await field.locator('#score').textContent(), String(score));
       await legends.getByRole('button', { name: 'Leave challenge', exact: true }).click();
       await leave.getByRole('button', { name: 'Leave challenge', exact: true }).click();
