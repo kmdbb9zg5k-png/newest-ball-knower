@@ -62,6 +62,41 @@ try {
       await page.getByRole('status').filter({ hasText: 'Workhorse progress changed' }).waitFor();
       assert.equal(await page.getByRole('dialog').count(), 0);
       assert.equal(await shortcut.count(), 0);
+
+      await page.getByRole('button', { name: /^WR2 / }).click();
+      const clutch = page.getByRole('region', { name: 'Clutch Receiver' });
+      const ghostShortcut = clutch.getByRole('button', { name: 'Play Ghost Drive' });
+      await clutch.getByText(/10\+ receiving yards with .+ and score the winning touchdown/).waitFor();
+      await page.route(fieldPattern, route => route.fulfill({ contentType: 'text/html', body: '<title>Ghost Drive</title>' }));
+      await ghostShortcut.click();
+      const ghost = page.getByRole('dialog', { name: 'The Winning Drive' });
+      const ghostField = await (await ghost.locator('iframe').elementHandle()).contentFrame();
+      await ghostField.waitForURL(fieldPattern);
+      await ghostField.evaluate(() => {
+        const key = Object.keys(localStorage).find(item => item.startsWith('bk-legends-v1:'));
+        const receiver = JSON.parse(localStorage.getItem(key)).lineup[8];
+        const token = new URLSearchParams(location.search).get('bkLegends');
+        parent.postMessage({ type: 'bk-legends-result', token, result: {
+          homeScore: 23, awayScore: 21, passYards: 25, rushYards: 0, plays: 1,
+          ghost: { drive: { elapsedMs: 5294, plays: 1, steps: [{ reason: 'TOUCHDOWN', gain: 25, elapsedMs: 5294 }] },
+            receivers: [{ id: receiver, yards: 25 }] },
+        } }, location.origin);
+      });
+      await ghost.getByText(/Clutch Receiver 1\/2/).waitFor();
+      // A WR moving between starting slots while the result is open invalidates this shortcut's replay.
+      await page.evaluate(() => {
+        const key = Object.keys(localStorage).find(item => item.startsWith('bk-legends-v1:'));
+        const state = JSON.parse(localStorage.getItem(key));
+        [state.lineup[7], state.lineup[8]] = [state.lineup[8], state.lineup[7]];
+        localStorage.setItem(key, JSON.stringify(state));
+      });
+      await ghost.getByRole('button', { name: 'Play again' }).click();
+      await page.getByRole('status').filter({ hasText: 'Clutch Receiver progress changed' }).waitFor();
+      assert.equal(await ghost.count(), 0);
+      await clutch.getByText(/0\/2 qualifying Ghost Drive wins/).waitFor();
+      await page.getByRole('button', { name: /^WR1 / }).click();
+      await clutch.getByText(/1\/2 qualifying Ghost Drive wins/).waitFor();
+      await page.unroute(fieldPattern);
     }
     await page.getByRole('button', { name: 'Defense', exact: true }).click();
     await page.getByRole('heading', { name: /^LB3 · / }).waitFor();

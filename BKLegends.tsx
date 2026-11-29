@@ -44,7 +44,8 @@ function DepthPortrait({ id }: { id: string }) {
   }}/>;
 }
 type SaveStatus = 'saved' | 'unchanged' | 'unavailable';
-type Attempt = { token: string; scenario: Scenario; lineup: string[]; ghostTargetMs?: number; workhorseHB?: string };
+type SquadTarget = { slot: number; id: string };
+type Attempt = { token: string; scenario: Scenario; lineup: string[]; ghostTargetMs?: number; squadTarget?: SquadTarget };
 const attemptKey = (token: string) => 'bk-legends-attempt:' + token;
 const fieldUrl = (attempt: Attempt) => '/play-moment-3d-preview.html?' + new URLSearchParams({ bkLegends: attempt.token });
 
@@ -179,15 +180,19 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
     };
   }, [attempt, key]);
 
-  function launch(scenario: Scenario, workhorseHB?: string) {
+  function launch(scenario: Scenario, squadTarget?: SquadTarget) {
     try {
-      const state = workhorseHB ? loadLegends(localStorage, key) : saveRef.current;
-      if (workhorseHB) {
+      const state = squadTarget ? loadLegends(localStorage, key) : saveRef.current;
+      if (squadTarget) {
         saveRef.current = state;
         setSave(state);
-        if (state.lineup[POSITIONS.indexOf('HB')] !== workhorseHB || workhorseProgress(state, workhorseHB) >= WORKHORSE_YARDS) {
+        const receiver = scenario.id === GHOST_SCENARIO.id;
+        const earned = receiver ? ghostTraitWins(state, squadTarget.id) >= GHOST_TRAIT_WINS
+          : workhorseProgress(state, squadTarget.id) >= WORKHORSE_YARDS;
+        if (state.lineup[squadTarget.slot] !== squadTarget.id || earned) {
           setAttempt(null);
-          setNotice('Your halfback or Workhorse progress changed. Review My Squad before starting the drill.');
+          setNotice(receiver ? 'Your receiver or Clutch Receiver progress changed. Review My Squad before starting Ghost Drive.'
+            : 'Your halfback or Workhorse progress changed. Review My Squad before starting the drill.');
           return;
         }
       }
@@ -202,7 +207,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
       setFieldFailed(false);
       setConfirmLeave(false);
       setOutcome(null);
-      setAttempt({ token, scenario, lineup: [...state.lineup], workhorseHB, ghostTargetMs: state.ghostBest?.elapsedMs });
+      setAttempt({ token, scenario, lineup: [...state.lineup], squadTarget, ghostTargetMs: state.ghostBest?.elapsedMs });
     } catch {
       setNotice('The field could not start. Check that browser storage is available.');
     }
@@ -222,6 +227,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
   const showChemistry = save.starterOpened && (selectedStarter.position === 'QB' || selectedStarter.position === 'WR');
   const receiverWins = ghostTraitWins(save, currentCard);
   const ghostAttempt = attempt?.scenario.id === GHOST_SCENARIO.id;
+  const targetReceiverEarned = ghostAttempt && attempt.squadTarget && ghostTraitWins(save, attempt.squadTarget.id) >= GHOST_TRAIT_WINS;
   const bossAttempt = attempt?.scenario.id === CAMP_BOSS.id;
   const bossReward = CAMP_BOSS_REWARDS.find(reward => reward.id === save.bossReward);
   const upgrade = trainingOffer(save, slot);
@@ -379,15 +385,19 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
         </section>}
         {owned && selectedStarter.position === 'HB' && <section className="bkl-ghost-trait" aria-label="Workhorse">
           <p><strong>Workhorse</strong> · {workhorseStatus(save, currentCard)}</p>
-          {workhorseProgress(save, currentCard) < WORKHORSE_YARDS && <button type="button" onClick={() => launch(rushingSession, currentCard)}>
+          {workhorseProgress(save, currentCard) < WORKHORSE_YARDS && <button type="button" onClick={() => launch(rushingSession, { slot, id: currentCard })}>
             Play Rushing Session
           </button>}
         </section>}
-        {owned && selectedStarter.position === 'WR' && <p className="bkl-ghost-trait">
-          <strong>Clutch Receiver</strong> · {receiverWins === GHOST_TRAIT_WINS
+        {owned && selectedStarter.position === 'WR' && <section className="bkl-ghost-trait" aria-label="Clutch Receiver">
+          <p><strong>Clutch Receiver</strong> · {receiverWins === GHOST_TRAIT_WINS
             ? `+${GHOST_TRAIT_BONUS} catching in BK Legends, up to 97`
-            : `${receiverWins}/${GHOST_TRAIT_WINS} qualifying Ghost Drive wins`}
-        </p>}
+            : `${receiverWins}/${GHOST_TRAIT_WINS} qualifying Ghost Drive wins`}</p>
+          {receiverWins < GHOST_TRAIT_WINS && <>
+            <p>Gain {GHOST_TRAIT_YARDS}+ receiving yards with {selectedStarter.name} and score the winning touchdown on the same drive.</p>
+            <button type="button" onClick={() => launch(GHOST_SCENARIO, { slot, id: currentCard })}>Play Ghost Drive</button>
+          </>}
+        </section>}
         {owned && bossReward?.id === currentCard && <p className="bkl-ghost-trait">
           <strong>Summit specialist</strong> · +{BOSS_REWARD_BONUS} {bossReward.stat}, up to 97
         </p>}
@@ -572,10 +582,10 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
         })}
         {notice && <p className="bkl-notice" role="status">{notice}</p>}
         {outcome.saveStatus === 'unavailable' && <button className="bkl-gold" onClick={retryResultSave}>Retry saving result</button>}
-        {(ghostAttempt || !outcome.passed) && outcome.saveStatus !== 'unavailable' && <button onClick={() => launch(attempt.scenario, attempt.workhorseHB)}>{ghostAttempt && outcome.passed ? 'Play again' : 'Try again'}</button>}
+        {(ghostAttempt || !outcome.passed) && !targetReceiverEarned && outcome.saveStatus !== 'unavailable' && <button onClick={() => launch(attempt.scenario, attempt.squadTarget)}>{ghostAttempt && outcome.passed ? 'Play again' : 'Try again'}</button>}
         {nextAfterWin && <button className="bkl-gold" onClick={() => launch(nextAfterWin)}>Play next · {nextAfterWin.title}</button>}
-        <button className={nextAfterWin ? undefined : 'bkl-gold'} onClick={requestLeave}>Back to BK Legends</button>
-      </div> : fieldFailed ? <div className="bkl-field-result"><h2>The field couldn’t load</h2>{notice && <p role="status">{notice}</p>}<button className="bkl-gold" onClick={() => launch(attempt.scenario, attempt.workhorseHB)}>Try again</button></div>
+        <button className={nextAfterWin ? undefined : 'bkl-gold'} onClick={requestLeave}>{ghostAttempt && attempt.squadTarget ? 'Back to My Squad' : 'Back to BK Legends'}</button>
+      </div> : fieldFailed ? <div className="bkl-field-result"><h2>The field couldn’t load</h2>{notice && <p role="status">{notice}</p>}<button className="bkl-gold" onClick={() => launch(attempt.scenario, attempt.squadTarget)}>Try again</button></div>
         : <iframe key={attempt.token} ref={field} inert={confirmLeave} title="BK Legends 3D football field" src={fieldUrl(attempt)} allow="fullscreen; autoplay"/>}
       {confirmLeave && <dialog className="bkl-leave" ref={leaveDialog} aria-labelledby="bkl-leave-title" aria-describedby="bkl-leave-description"
         onCancel={event => { event.preventDefault(); event.stopPropagation(); setConfirmLeave(false); }}>
