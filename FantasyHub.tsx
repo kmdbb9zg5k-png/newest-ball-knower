@@ -21,9 +21,9 @@ import { League, Player } from "./types";
 import { useBallKnower } from "./BallKnowerContext";
 import { ModeGuide } from "./ModeGuide";
 import { MODE_HELP } from "./modeHelpContent";
-import { loadUserState, saveUserState } from "./userStateCloud";
+import { supabase } from "./supabase";
 import { ModalPortal } from "./ModalPortal";
-import { normalizeFantasyWatchlist } from "./fantasyWatchlist";
+import { useFantasyWatchlist } from "./useFantasyWatchlist";
 import { loadFantasyRankings } from "./fantasyRankingsCloud";
 import type { FantasyRanking } from "./fantasyRankingsCloud";
 import { PLAYERS_DATABASE, KNOWN_PLAYERS_DATABASE } from "./players";
@@ -72,7 +72,19 @@ interface FantasyHubProps {
   ) => void;
 }
 
-export const FantasyHub: React.FC<FantasyHubProps> = ({
+export const FantasyHub: React.FC<FantasyHubProps> = props => {
+  const {currentUser} = useBallKnower();
+  const [sessionOwner, setSessionOwner] = useState<string | null | undefined>(null);
+  useEffect(() => {
+    const listener = supabase?.auth.onAuthStateChange((_event, session) => setSessionOwner(session?.user.id));
+    return () => listener?.data.subscription.unsubscribe();
+  }, []);
+  const owner = supabase ? sessionOwner : currentUser?.id === 'user-default-1' ? undefined : currentUser?.id;
+  return <FantasyHubSession key={owner === null ? 'pending' : owner || 'guest'} {...props} owner={owner}/>;
+};
+
+const FantasyHubSession: React.FC<FantasyHubProps & {owner: string | null | undefined}> = ({
+  owner,
   view,
   onViewChange,
   onOpenCreateLeague,
@@ -107,29 +119,7 @@ export const FantasyHub: React.FC<FantasyHubProps> = ({
     useState(RANKINGS_PAGE_SIZE);
   const [publicMatchBusy, setPublicMatchBusy] = useState(false);
   const [publicMatchError, setPublicMatchError] = useState<string | null>(null);
-  const [watchlist, setWatchlist] = useState<string[]>(() => {
-    try {
-      return normalizeFantasyWatchlist(JSON.parse(
-        localStorage.getItem("bk-fantasy-watchlist-v1") || "[]",
-      ));
-    } catch {
-      return [];
-    }
-  });
-  const watchlistValue = useRef(watchlist);
-  const watchlistOwner = useRef(localStorage.getItem('ballknower_cloud_owner_v1') || currentUser?.id);
-  const watchlistReady = useRef(false);
-  const pendingWatchEdits = useRef(new Map<string, boolean>());
-  const storeWatchlist = (next: string[], save = false) => {
-    const owner=watchlistOwner.current;
-    const currentOwner=localStorage.getItem('ballknower_cloud_owner_v1');
-    if(owner && currentOwner && currentOwner!==owner)return;
-    watchlistValue.current = next;
-    setWatchlist(next);
-    try { localStorage.setItem("bk-fantasy-watchlist-v1", JSON.stringify(next)); } catch {}
-    if (save && owner) void saveUserState("fantasy_watchlist", next, owner).catch(error =>
-      console.warn("Fantasy watchlist cloud save failed", error));
-  };
+  const {watchlist, toggleWatch} = useFantasyWatchlist(owner, Boolean(supabase));
   const fantasyPositions = ["QB", "RB", "WR", "TE", "K", "DST"];
   const ranked = useMemo(() => {
     return fantasyRankings
@@ -170,31 +160,6 @@ export const FantasyHub: React.FC<FantasyHubProps> = ({
     };
   }, []);
   useEffect(() => {
-    let active = true;
-    void loadUserState<string[]>("fantasy_watchlist",watchlistOwner.current || undefined)
-      .then(cloud => {
-        if (!active) return;
-        // Replay choices made while this read was in flight over the restored
-        // list. A slow response must not undo a star the user just tapped.
-        let next = Array.isArray(cloud) ? normalizeFantasyWatchlist(cloud) : watchlistValue.current;
-        const edited = pendingWatchEdits.current.size > 0;
-        for (const [id, wanted] of pendingWatchEdits.current) {
-          next = wanted ? [...new Set([...next, id])] : next.filter(item => item !== id);
-        }
-        watchlistReady.current = true;
-        pendingWatchEdits.current.clear();
-        storeWatchlist(next, edited);
-      })
-      .catch(error => {
-        console.warn("Fantasy watchlist cloud restore failed", error);
-        if (!active) return;
-        watchlistReady.current = true;
-        if (pendingWatchEdits.current.size) storeWatchlist(watchlistValue.current, true);
-        pendingWatchEdits.current.clear();
-      });
-    return () => { active = false; };
-  }, []);
-  useEffect(() => {
     setVisibleRankingCount(RANKINGS_PAGE_SIZE);
   }, [position, search, view]);
   useEffect(() => {
@@ -223,13 +188,6 @@ export const FantasyHub: React.FC<FantasyHubProps> = ({
       active = false;
     };
   }, []);
-  const toggleWatch = (id: string) => {
-    const current = watchlistValue.current;
-    const wanted = !current.includes(id);
-    const next = wanted ? [...current, id] : current.filter(item => item !== id);
-    if (!watchlistReady.current) pendingWatchEdits.current.set(id, wanted);
-    storeWatchlist(next, true);
-  };
   const enterPublicLeague = async () => {
     if (publicMatchBusy) return;
     if (resumablePublicLeague) {
@@ -494,6 +452,7 @@ export const FantasyHub: React.FC<FantasyHubProps> = ({
                             </div>
                           </button>
                           <button
+                            disabled={owner === null}
                             onClick={() => toggleWatch(player.player_key)}
                             className="grid h-11 w-11 place-items-center rounded-xl border border-white/10"
                             aria-label={`${watchlist.includes(player.player_key) ? "Remove" : "Add"} ${player.player_name} ${watchlist.includes(player.player_key) ? "from" : "to"} My Guys`}
@@ -581,7 +540,7 @@ export const FantasyHub: React.FC<FantasyHubProps> = ({
             player={selectedFantasyPlayer}
             ranking={selectedPlayer}
             availability={availabilityForPlayer(selectedFantasyPlayer, availabilityByPlayerKey)}
-            watchAction={{ watched: watchlist.includes(selectedPlayer.player_key), onToggle: () => toggleWatch(selectedPlayer.player_key) }}
+            watchAction={{ watched: watchlist.includes(selectedPlayer.player_key), disabled: owner === null, onToggle: () => toggleWatch(selectedPlayer.player_key) }}
             onClose={() => setSelectedPlayerId(null)}
           />
         ) : selectedPlayer && (
@@ -675,6 +634,7 @@ export const FantasyHub: React.FC<FantasyHubProps> = ({
                   {new Date(selectedPlayer.updated_at).toLocaleDateString([], { timeZone: "UTC" })}
                 </div>
                 <button
+                  disabled={owner === null}
                   onClick={() => toggleWatch(selectedPlayer.player_key)}
                   className="mt-4 min-h-12 w-full rounded-xl bg-[#D4AF37] text-sm font-black text-black"
                 >
