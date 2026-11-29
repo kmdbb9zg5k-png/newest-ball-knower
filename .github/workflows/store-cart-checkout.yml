@@ -29,3 +29,36 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: node scripts/store-cart-browser.mjs
+  ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: fixture
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare disposable checkout database
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon;
+          create role authenticated;
+          create role service_role;
+          create schema auth;
+          create table auth.users(id uuid primary key);
+          create function auth.jwt() returns jsonb language sql stable as $$select current_setting('request.jwt.claims',true)::jsonb$$;
+          create function auth.uid() returns uuid language sql stable as $$select (auth.jwt()->>'sub')::uuid$$;
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261110164332_store_cart_orders.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261117014000_store_character_purchases.sql
+      - name: Verify order settlement and character ownership
+        run: psql -v ON_ERROR_STOP=1 -f scripts/store-cart-database-check.sql
