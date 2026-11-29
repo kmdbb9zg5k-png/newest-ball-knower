@@ -5,7 +5,8 @@ import {
   ghostTraitWins, loadLegends, packOptionCount, packTier, playerOverall, recordClear, revealPack, trainCard, trainingCost, type LegendsResult,
 } from '../bkLegends';
 import { finishLegendsGhost, readLegendsField, setLegendsStart } from '../public/play-moment-3d/legends-field.js';
-import { fullSession } from '../public/play-moment-3d/five-minute.js';
+import { fullCpuPlay, fullCpuResult, fullSession } from '../public/play-moment-3d/five-minute.js';
+import { miniGameFromSearch } from '../public/play-moment-3d/mini-games.js';
 import { summitDefensiveCall } from '../public/play-moment-3d/game.js';
 import { rosterRatings } from '../public/play-moment-3d/mini-teams.js';
 
@@ -38,6 +39,19 @@ for (const reward of CAMP_BOSS_REWARDS) {
 }
 assert.deepEqual([0, 1, 2, 3].map(plays => summitDefensiveCall({ plays, down: 1, toGo: 10 }).blitzers.length), [2, 0, 1, 1]);
 assert.equal(summitDefensiveCall({ plays: 2, down: 3, toGo: 9 }).coverage, 'quarters');
+const defenseConfig = miniGameFromSearch('?mode=five-minute&opponent=SLC');
+for (const [random, expectedClock] of [[() => 0.99, 55], [() => 0, 56]] as const) {
+  const defense = { ...fullSession('five-minute', true), possession: 'away', defenseTimeout: true };
+  const drive = { ball: 25, down: 1, toGo: 10, score: 15, clock: 60, plays: 0 };
+  assert.equal(fullCpuPlay(defense, drive, defenseConfig, random), true);
+  assert.equal(drive.clock, expectedClock);
+  assert.equal(defense.defenseTimeout, false);
+}
+const liveDefense = { ...fullSession('five-minute', true), possession: 'away', defenseTimeout: true };
+const liveDrive = { ball: 25, down: 1, toGo: 10, score: 15, clock: 60, plays: 0 };
+fullCpuResult(liveDefense, liveDrive, defenseConfig, { live: true, pass: true, incomplete: true, seconds: 3 });
+assert.equal(liveDrive.clock, 57);
+assert.equal(liveDefense.defenseTimeout, false);
 assert.ok([...starterSquad.lineup, starterSquad.fullback, starterSquad.kicker, starterSquad.punter].every(player => player.overall <= 80));
 const starterQB = state.lineup[5];
 const qbCard = CARD_BY_ID.get(starterQB)!;

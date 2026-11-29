@@ -1194,12 +1194,21 @@ function coverage(dt){
   mini.wait=2.8;if(mini.possession==='away'&&!mini.pending&&!mini.result&&mini.defenseMode==='play'){startUnit('defense');return;}if(mini.result)showFullState();else updateHud();
  }
  function kickFull(kind){if(!fullGame||paused||ended||phase!=='pre'||receiverMotion)return;if(fullKick(mini,drive,'home',kind,miniConfig.matchup.home,rand)){drive.plays++;showFullState();}}
+ function availableDefenseTimeouts(){
+  if(!fullGame||paused||ended||mini.pending||mini.conversion||mini.kickoff||mini.possession!=='away'||mini.overtime||mini.defenseTimeout)return 0;
+  return Math.max(0,mini.timeouts);
+ }
+ function callDefenseTimeout(){
+  if(!availableDefenseTimeouts())return;
+  mini.timeouts--;mini.defenseTimeout=true;
+  fullLog(mini,drive,'home','TIMEOUT · Next simulated snap has no huddle runoff');updateHud();
+ }
  const miniUI=createMiniGamesUI(miniConfig,{
   playDefense(){if(paused||ended||mini.result||mini.conversion||mini.kickoff)return;mini.defenseMode='play';if(mini.pending==='away')fullContinue(mini,drive);if(mini.possession==='away'&&!mini.pending)startUnit('defense');},
   extraPoint(){if(mini.conversion==='home'){if(conversionDrive){drive={...conversionDrive};conversionDrive=null;}startUnit('extra-point');}},
   twoPoint(){if(mini.conversion!=='home')return;conversionDrive??={...drive};drive.ball=98;drive.down=1;drive.toGo=2;bookFormation='all';mode='run';selected=0;setup();},
   punt(){if(fullGame&&!paused&&!ended&&phase==='pre'&&!receiverMotion&&!mini.overtime&&!mini.conversion)startUnit('punt')},fieldGoal(){if(fullGame&&!paused&&!ended&&phase==='pre'&&!receiverMotion&&117-drive.ball<=65)startUnit('field-goal')},next:advanceFull,auto(){if(!fullGame||paused||ended)return;mini.auto=!mini.auto;mini.wait=2.8;updateHud()},
-  defenseTimeout(){if(!fullGame||paused||ended||mini.pending||mini.possession!=='away'||mini.timeouts<=0||mini.overtime||mini.defenseTimeout)return;mini.timeouts--;mini.defenseTimeout=true;fullLog(mini,drive,'home','TIMEOUT · Next CPU snap has no huddle runoff');updateHud()},
+  defenseTimeout:callDefenseTimeout,
   timeout(){if(paused||ended||!miniTimeout(mini,drive,phase))return;replay.event('timeout',{remaining:mini.timeouts});message('TIMEOUT · CLOCK STOPPED',1.2);updateHud()},
   spike(){if(paused||ended||receiverMotion||!miniSpike(mini,drive,phase))return;replay.event('spike');if(fullGame){const entry=mini.log.at(-1);entry.side='home';entry.overtime=mini.overtime;fullRecord(mini,'home',{pass:true,incomplete:true,quarterback:miniConfig.matchup.home.lineup[5]});}if(drive.down>4){endDrive('TURNOVER ON DOWNS','');return}if(drive.clock<=0&&!mini?.overtime){endDrive('TIME EXPIRED','');return}setup();message('SPIKE · CLOCK STOPPED · DOWN USED',1.5)}
  });
@@ -1218,7 +1227,8 @@ function coverage(dt){
   const view=liveUnit.view();camEye=[...view.eye];camTarget=[...view.target];r.fov=view.fov||55;fieldCamera(camEye,camTarget);
   carrier=actors[liveUnit.state.carrier];exchange=liveUnit.state.stagedBall?{kind:'snap',ball:liveUnit.state.stagedBall}:null;updateControls();updateHud();
  }
- if(fullGame)liveUnit=createLiveUnits({config:miniConfig,getActors:()=>actors,getAspect:()=>r.width/r.height,random:rand,
+ if(fullGame)liveUnit=createLiveUnits({config:miniConfig,getActors:()=>actors,
+  defenseTimeout:callDefenseTimeout,getDefenseTimeout:()=>legends?{remaining:mini.timeouts,enabled:availableDefenseTimeouts()>0}:null,getAspect:()=>r.width/r.height,random:rand,
   inputVector(){let x=input.x,z=input.z;if(keys.has('ArrowLeft')||keys.has('a'))x=-1;if(keys.has('ArrowRight')||keys.has('d'))x=1;if(keys.has('ArrowUp')||keys.has('w'))z=1;if(keys.has('ArrowDown')||keys.has('s'))z=-1;return cameraWorldVector(x,z,camEye,camTarget)},onStatus:message,
   onSimulate(){phase='cpu';fullCpuPlay(mini,drive,miniConfig,rand);showFullState();},
   onResult(result){
