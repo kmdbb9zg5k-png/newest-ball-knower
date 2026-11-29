@@ -17,5 +17,5 @@ export function adaptiveDefenseIndex(history, drive, level, fallback) {
   const snap = Math.max(0, Math.trunc(drive.plays) || 0);
   if (snap % 3 === 2) return fallback;
   const pool = runShare >= threshold ? [1, 3, 0] : runShare <= 1 - threshold + Number.EPSILON ? [2, 0, 5] : null;
-  return pool ? pool[snap % pool.length] : fallback;
+  return pool ? pool[(Math.floor(snap / 3) * 2 + snap % 3) % pool.length] : fallback;
 }
