@@ -131,6 +131,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
       const token = crypto.randomUUID();
       sessionStorage.setItem(attemptKey(token), JSON.stringify({ scenario, squad: gameSquad(state), ghost: scenario.id === GHOST_SCENARIO.id, boss }));
       gotResult.current = false;
+      setNotice('');
       setFieldFailed(false);
       setOutcome(null);
       setAttempt({ token, scenario, lineup: [...state.lineup], ghostTargetMs: state.ghostBest?.elapsedMs });
@@ -163,12 +164,24 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
   const priceLabel = (tier: PackTier) => payment === 'coins'
     ? format.format(PACK_TIERS[tier].coins) + ' BK Coins'
     : usd.format(PACK_TIERS[tier].usdCents / 100);
-  const chapterReward = (n: number) => <div className="bkl-reward">
+  const chapterReward = (n: number, returnFocusToPack = false) => <div className="bkl-reward">
     <h3><Gift aria-hidden="true"/> {n === CHAPTERS.length ? 'Legacy Pack' : 'Chapter Pack'}</h3>
     <p>Choose one player for your squad.</p>
     <div className="bkl-cards">{chapterChoices(n).map(id =>
-      <PlayerCard key={id} id={id} action="Claim" onAction={() => change(state => claimChapter(state, n, id), 'Player added to your collection.')}/>)}</div>
+      <PlayerCard key={id} id={id} action="Claim" onAction={event => {
+        const claimed = change(state => claimChapter(state, n, id), 'Player added to your collection.');
+        if (claimed && returnFocusToPack) {
+          const pack = event.currentTarget.closest('details');
+          if (pack) {
+            pack.open = false;
+            pack.querySelector('summary')?.focus();
+          }
+        }
+      }}/>)}</div>
   </div>;
+  const resultPacks = outcome?.persisted && attempt && attempt.scenario.id % 10 === 9
+    ? [Math.floor(attempt.scenario.id / 10), ...(attempt.scenario.id === CAMPAIGN.length - 1 ? [CHAPTERS.length] : [])]
+    : [];
 
   return <div className="bkl" data-testid="bk-legends">
     <header className="bkl-header">
@@ -178,7 +191,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
     </header>
     <nav className="bkl-tabs" aria-label="BK Legends sections">{sections.map(item =>
       <button key={item} type="button" aria-pressed={section === item} onClick={() => selectSection(item)}>{item}</button>)}</nav>
-    {notice && <p className="bkl-notice" role="status">{notice}</p>}
+    {notice && !attempt && <p className="bkl-notice" role="status">{notice}</p>}
     {!save.starterOpened && section !== 'My Squad' ? <section className="bkl-hero bkl-campaign-art">
       <p>BK Legends</p><h1>Road to<br/><em>Legend</em></h1>
       <span>Build a squad and take it through 80 challenges.</span>
@@ -408,9 +421,19 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
           ? save.bossReward ? 'Boss reward already claimed.' : save.bossCleared ? 'Boss beaten. Choose your specialist in Campaign.' : 'The win could not be saved.'
           : goalText(attempt.scenario)}</p>
           : outcome.persisted ? <strong>{attempt.scenario.id < 0 ? '+100 Training Points' : '+1,000 BK Coins'}</strong> : outcome.passed ? <p>This attempt did not add a reward. Check your campaign progress and device storage.</p> : <p>{goalText(attempt.scenario)}</p>}
-        {outcome.persisted && attempt.scenario.id % 10 === 9 && <p>
-          {attempt.scenario.id === CAMPAIGN.length - 1 ? 'Chapter Pack and Legacy Pack unlocked.' : 'Chapter Pack unlocked.'}
+        {resultPacks.length > 0 && <p>
+          {resultPacks.length === 2 ? 'Chapter Pack and Legacy Pack unlocked.' : 'Chapter Pack unlocked.'}
         </p>}
+        {resultPacks.map(n => {
+          const legacy = n === CHAPTERS.length;
+          const name = legacy ? 'Legacy Pack' : CHAPTERS[n] + ' Pack';
+          const claimed = legacy ? save.legacyClaimed : save.chapterClaims.includes(n);
+          return <details key={n} className="bkl-result-reward">
+            <summary>{claimed ? name + ' claimed' : 'Claim ' + name}</summary>
+            {claimed ? <p>Player added to your collection.</p> : chapterReward(n, true)}
+          </details>;
+        })}
+        {notice && <p className="bkl-notice" role="status">{notice}</p>}
         {(ghostAttempt || !outcome.passed) && <button onClick={() => launch(attempt.scenario)}>{ghostAttempt && outcome.passed ? 'Play again' : 'Try again'}</button>}
         <button className="bkl-gold" onClick={() => setAttempt(null)}>Back to BK Legends</button>
       </div> : fieldFailed ? <div className="bkl-field-result"><h2>The field couldn’t load</h2><button className="bkl-gold" onClick={() => launch(attempt.scenario)}>Try again</button></div>
@@ -434,7 +457,7 @@ function PositionPicker({ position, onChange }: { position: Position; onChange: 
   </select></label>;
 }
 
-function PlayerCard({ id, overall, action, onAction, disabled }: { id: string; overall?: number; action: string; onAction: () => void; disabled?: boolean }) {
+function PlayerCard({ id, overall, action, onAction, disabled }: { id: string; overall?: number; action: string; onAction: React.MouseEventHandler<HTMLButtonElement>; disabled?: boolean }) {
   const card = CARD_BY_ID.get(id);
   if (!card) return null;
   return <article className="bkl-player"><span><b>{overall ?? card.overall}</b> OVR · {card.position}</span><h3>{card.name}</h3>
