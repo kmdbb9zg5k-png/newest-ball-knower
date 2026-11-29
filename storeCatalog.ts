@@ -2,14 +2,14 @@ import type { GameGear } from './playerGameGear';
 import type { Outfit } from './playerWardrobe';
 
 export const STORE_CATEGORIES = [
-  { id: 'game-gear', label: 'Game Gear' },
-  { id: 'tunnel-fits', label: 'Tunnel Fits' },
-  { id: 'characters', label: 'Characters' },
-  { id: 'customization', label: 'Player Customization' },
-  { id: 'profile', label: 'Profile' },
-  { id: 'celebrations', label: 'Celebrations' },
-  { id: 'franchise', label: 'Franchise' },
-  { id: 'bundles', label: 'Bundles' },
+  { id: 'game-gear', label: 'Game Gear', coverProduct: 'blackout' },
+  { id: 'tunnel-fits', label: 'Tunnel Fits', coverProduct: 'gold-standard' },
+  { id: 'characters', label: 'Characters', coverProduct: 'bk-femme' },
+  { id: 'customization', label: 'Player Customization', coverProduct: 'ink-pack' },
+  { id: 'profile', label: 'Profile', coverProduct: 'profile-pack' },
+  { id: 'celebrations', label: 'Celebrations', coverProduct: 'end-zone-backflip' },
+  { id: 'franchise', label: 'Franchise', coverProduct: 'franchise-branding' },
+  { id: 'bundles', label: 'Bundles', coverProduct: 'founders-pack' },
 ] as const;
 
 export type StoreCategory = typeof STORE_CATEGORIES[number]['id'];

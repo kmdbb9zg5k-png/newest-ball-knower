@@ -40,6 +40,30 @@ try {
     assert.equal(await store.locator('.bk-cinema-character-art img').last().getAttribute('src'),'/store/bkf-outlaw.webp');
     await store.getByRole('button',{name:/view all extras/i}).click();
     const categories=store.getByRole('group',{name:'Shop categories'});
+    const collectionButtons = categories.getByRole('button');
+    const allCollections = categories.getByRole('button', { name: 'All', exact: true });
+    const catalogCount = await store.locator('[data-store-product]').count();
+    const covers = categories.locator('img');
+    assert.equal(await covers.count(), 8);
+    for (const cover of await covers.all()) {
+      await cover.scrollIntoViewIfNeeded();
+      await cover.evaluate(image => image.decode());
+      assert.ok(await cover.evaluate(image => image.naturalWidth > 0));
+    }
+    for (const button of await collectionButtons.all()) {
+      const box = await button.boundingBox();
+      assert.ok(box && box.width >= 44 && box.height >= 44 && box.x >= 0 && box.x + box.width <= width + 1);
+      const image = button.locator('img');
+      if (await image.count()) {
+        await button.click();
+        assert.equal(await button.getAttribute('aria-pressed'), 'true');
+        const cover = await image.getAttribute('src');
+        const productCovers = await store.locator('[data-store-product] img').evaluateAll(images => images.map(img => img.getAttribute('src')));
+        assert.ok(productCovers.includes(cover), 'Category art comes from a product in that collection');
+      }
+    }
+    await allCollections.click();
+    assert.equal(await store.locator('[data-store-product]').count(), catalogCount);
     for (const [name, ids] of [
       ['Tunnel Fits',['tunnel-fit','gold-standard','black-tie','ivory-standard']],
       ['Characters',['bfk-dee','bk-femme','bkf-street-boss','bkf-youngboy','frostbite','bkf-iron-wolf','bkf-phantom','bkf-outlaw','bkf-kickflip','bkf-lowrider']],

@@ -411,9 +411,14 @@ export default function StoreHub({ initialCategory, onOpenLocker, onOpenGauntlet
   const matchingProducts = filter === 'all' ? STORE_PRODUCTS : STORE_PRODUCTS.filter(product => product.categories.includes(filter));
   const heading = page === 'featured' ? 'BK Store' : page === 'catalog' ? 'Shop the Store' : page === 'previews' ? 'Preview Collection' : 'Earn Free Gear';
 
-  const categoryButtons = <div className="bk-store-filters" role="group" aria-label="Shop categories">
-    {[{ id: 'all', label: 'All' } as const, ...STORE_CATEGORIES].map(category =>
-      <button type="button" key={category.id} aria-pressed={filter === category.id} onClick={() => setFilter(category.id)}>{category.label}</button>)}
+  const categoryButtons = <div className="bk-store-collections" role="group" aria-label="Shop categories">
+    <button type="button" className="bk-store-all-collections" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All</button>
+    <div className="bk-store-collection-grid">
+      {STORE_CATEGORIES.map(category => <button type="button" key={category.id} aria-pressed={filter === category.id} onClick={() => setFilter(category.id)}>
+        <img src={storeCoverImage(category.coverProduct)} alt="" loading="lazy" decoding="async"/>
+        <span>{category.label}</span>
+      </button>)}
+    </div>
   </div>;
 
   if (department === 'game-fits' && page !== 'rewards') return gearShop(<Suspense fallback={<p role="status">Loading game fits…</p>}>
