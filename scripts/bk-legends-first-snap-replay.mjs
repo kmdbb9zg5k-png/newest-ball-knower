@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { preview } from 'vite';
 import { CAMPAIGN, cleared, gameSquad, initialLegends, openStarter } from '../bkLegends.ts';
 
-// The input file contains only normal button activations and their 60 Hz ticks.
+// The input file contains only normal field controls and their 60 Hz ticks.
 // The runner owns the starting state and captures the field's actual final whistle.
 const fixture = JSON.parse(await readFile(new URL('./fixtures/bk-legends-first-snap.json', import.meta.url)));
 const launch = { scenario: CAMPAIGN[0], squad: gameSquad(openStarter(initialLegends())) };
@@ -62,7 +62,25 @@ async function replay(trace) {
       // The field initializes its Legends RNG with 175 before loading the playbook.
       // Do not reset it here: setup itself is allowed to consume seeded randomness.
       if (seed !== 175) throw new Error('Unsupported Legends seed');
-      const allowed = new Set(['fullFieldGoal', 'unitKickButton', 'unitSimBook']);
+      const buttons = new Set(['fullFieldGoal', 'unitKickButton', 'unitSimBook', 'filterRun', 'call-run-1', 'breakHuddle']);
+      let forwardHeld = false;
+      function apply(id) {
+        const movement = id === 'forwardDown' || id === 'forwardUp';
+        if (!buttons.has(id) && !movement && id !== 'snap') throw new Error('Unexpected replay control: ' + id);
+        const control = document.getElementById(movement ? 'game' : id);
+        if (!control?.getClientRects().length || control.disabled) throw new Error('Control unavailable at tick ' + tick + ': ' + id);
+        if (movement) {
+          const down = id === 'forwardDown';
+          if (down === forwardHeld) throw new Error('Unbalanced movement at tick ' + tick);
+          forwardHeld = down;
+          control.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {key: 'ArrowUp', code: 'ArrowUp', bubbles: true}));
+        } else if (id === 'snap') {
+          control.dispatchEvent(new PointerEvent('pointerdown', {pointerId: 1, pointerType: 'touch', button: 0, isPrimary: true, bubbles: true}));
+        } else {
+          if (!(control instanceof HTMLButtonElement)) throw new Error('Expected a field button: ' + id);
+          control.click();
+        }
+      }
       let tick = 0;
       function advance(to) {
         if (!Number.isSafeInteger(to) || to < tick || to > 7200) throw new Error('Invalid replay tick');
@@ -73,15 +91,12 @@ async function replay(trace) {
           tick += ticks;
         }
       }
+      if (!Array.isArray(controls) || controls.length > 256) throw new Error('Invalid control count');
       for (const [at, id] of controls) {
-        if (!allowed.has(id)) throw new Error('Unexpected replay control');
         advance(at);
-        const button = document.getElementById(id);
-        if (!(button instanceof HTMLButtonElement) || button.disabled || !button.getClientRects().length) {
-          throw new Error('Control unavailable at tick ' + at + ': ' + id);
-        }
-        button.click();
+        apply(id);
       }
+      if (forwardHeld) throw new Error('Unreleased movement at end of trace');
       advance(endTick);
       const state = window.bk3dDiagnostics();
       return {ended: state.ended, clock: state.drive.clock, home: state.drive.score, away: state.mini.awayScore};
@@ -108,10 +123,12 @@ try {
     const first = await replay(trace);
     assert.deepEqual(first, trace.expected);
     assert.deepEqual(await replay(trace), first, trace.name + ' diverged in a fresh session');
-    outcomes.push(first.cleared);
+    outcomes.push(first);
     console.log(trace.name, JSON.stringify(first));
   }
-  assert.deepEqual(outcomes, [true, false]);
+  assert.ok(outcomes.some(result => result.cleared), 'Missing winning trace');
+  assert.ok(outcomes.some(result => !result.cleared), 'Missing losing trace');
+  assert.ok(outcomes.some(result => result.rushYards > 0), 'Missing positive rushing yardage');
 } finally {
   await browser?.close();
   await server.close();

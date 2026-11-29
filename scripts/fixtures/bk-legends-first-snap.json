@@ -61,6 +61,42 @@
         "clock": 0,
         "cleared": false
       }
+    },
+    {
+      "name": "two-yard rush before the kick",
+      "controls": [
+        [0, "filterRun"],
+        [0, "call-run-1"],
+        [0, "breakHuddle"],
+        [0, "snap"],
+        [0, "forwardDown"],
+        [300, "forwardUp"],
+        [300, "fullFieldGoal"],
+        [300, "unitKickButton"],
+        [345, "unitKickButton"],
+        [645, "unitKickButton"],
+        [690, "unitKickButton"],
+        [1110, "unitSimBook"],
+        [1110, "fullFieldGoal"],
+        [1110, "unitKickButton"],
+        [1155, "unitKickButton"],
+        [1455, "unitKickButton"],
+        [1500, "unitKickButton"],
+        [1920, "unitSimBook"],
+        [1920, "unitSimBook"],
+        [1920, "unitSimBook"],
+        [1920, "unitSimBook"]
+      ],
+      "endTick": 1920,
+      "expected": {
+        "homeScore": 27,
+        "awayScore": 21,
+        "passYards": 0,
+        "rushYards": 2,
+        "plays": 8,
+        "clock": 0,
+        "cleared": true
+      }
     }
   ]
 }
