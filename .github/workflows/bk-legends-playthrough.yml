@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/bk-legends-playthrough.yml'
       - 'scripts/bk-legends-playthrough.mjs'
+      - 'scripts/bk-legends-save-retry.mjs'
       - 'BKLegends.tsx'
       - 'bkLegends.ts'
       - 'bkLegends.css'
@@ -29,6 +30,13 @@ jobs:
       - run: npx --no-install playwright install --with-deps chromium
       - run: node --import tsx scripts/bk-legends-check.ts
       - run: npm run build
+      - name: Retry saving a training result on mobile
+        run: |
+          node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4341 --strictPort &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS -o /dev/null http://127.0.0.1:4341
+          BK_BROWSER_URL=http://127.0.0.1:4341 node scripts/bk-legends-save-retry.mjs
       - name: Verify late-campaign starting situations
         timeout-minutes: 4
         env:

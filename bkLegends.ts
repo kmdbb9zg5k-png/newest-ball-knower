@@ -130,8 +130,9 @@ export const initialLegends = (): LegendsState => ({
   version: 1, coins: 0, training: 0, complete: 0, owned: {}, lineup: [], chapterClaims: [], starterOpened: false, legacyClaimed: false,
 });
 export function loadLegends(storage: Pick<Storage, 'getItem'>, key: string): LegendsState {
+  const raw = storage.getItem(key);
   try {
-    const state: LegendsState = JSON.parse(storage.getItem(key) ?? 'null');
+    const state: LegendsState = JSON.parse(raw ?? 'null');
     if (state?.version === 1 && Number.isInteger(state.complete) && state.complete >= 0 && state.complete <= CAMPAIGN.length &&
       Number.isSafeInteger(state.coins) && state.coins >= 0 && Number.isSafeInteger(state.training) && state.training >= 0 &&
       state.owned && Array.isArray(state.chapterClaims) && Array.isArray(state.lineup) &&

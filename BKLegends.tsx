@@ -34,6 +34,7 @@ function DepthPortrait({ id }: { id: string }) {
     backgroundPosition: (frame % 4 * 100 / 3) + '% ' + (Math.floor(frame / 4) * 50) + '%',
   }}/>;
 }
+type SaveStatus = 'saved' | 'unchanged' | 'unavailable';
 type Attempt = { token: string; scenario: Scenario; lineup: string[]; ghostTargetMs?: number };
 const attemptKey = (token: string) => 'bk-legends-attempt:' + token;
 const fieldUrl = (attempt: Attempt) => '/play-moment-3d-preview.html?' + new URLSearchParams({ bkLegends: attempt.token });
@@ -54,41 +55,79 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
   const [notice, setNotice] = useState('');
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [outcome, setOutcome] = useState<{
-    result: LegendsResult; passed: boolean; persisted: boolean; newBest?: boolean; receiverProgress?: { id: string; wins: number }[];
+    result: LegendsResult; passed: boolean; saveStatus: SaveStatus | null; newBest?: boolean; receiverProgress?: { id: string; wins: number }[];
   } | null>(null);
   const [fieldFailed, setFieldFailed] = useState(false);
   const field = useRef<HTMLIFrameElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const gotResult = useRef(false);
+  const pendingResult = useRef<LegendsResult | null>(null);
 
-  function change(reducer: (state: LegendsState) => LegendsState, message?: string) {
+  function change(reducer: (state: LegendsState) => LegendsState, message?: string): SaveStatus {
     try {
       const latest = loadLegends(localStorage, key);
       const next = reducer(latest);
-      if (next === latest) return false;
+      if (next === latest) {
+        saveRef.current = latest;
+        setSave(latest);
+        return 'unchanged';
+      }
       localStorage.setItem(key, JSON.stringify(next));
       saveRef.current = next;
       setSave(next);
       if (message) setNotice(message);
-      return true;
+      return 'saved';
     } catch {
       setNotice('This device could not save your progress. Check that browser storage is available.');
-      return false;
+      return 'unavailable';
     }
   }
   useEffect(() => {
     function sync(event: StorageEvent) {
       if (event.key !== key) return;
-      saveRef.current = loadLegends(localStorage, key);
-      setSave(saveRef.current);
+      try {
+        saveRef.current = loadLegends(localStorage, key);
+        setSave(saveRef.current);
+      } catch { /* Keep the last visible squad while storage is unavailable. */ }
     }
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
   }, [key]);
 
+  function settleResult(played: Attempt, result: LegendsResult) {
+    const passed = cleared(played.scenario, result);
+    const ghost = played.scenario.id === GHOST_SCENARIO.id;
+    let newBest = false;
+    let receiverProgress: { id: string; wins: number }[] = [];
+    const saveStatus = passed ? change(state => {
+      const next = recordClear(state, played.scenario, result, played.lineup);
+      if (ghost) {
+        newBest = next.ghostBest !== state.ghostBest;
+        receiverProgress = played.lineup.slice(7, 10).map(id => ({ id, wins: ghostTraitWins(next, id) }))
+          .filter(({ id, wins }) => wins > ghostTraitWins(state, id));
+      }
+      return next;
+    }) : null;
+    pendingResult.current = saveStatus === 'unavailable' ? result : null;
+    const persisted = saveStatus === 'saved';
+    setNotice(saveStatus === 'unavailable'
+      ? 'Your result is waiting to be saved. Keep this screen open and retry when device storage is available.'
+      : '');
+    setOutcome({ result, passed, saveStatus, newBest: persisted && newBest, receiverProgress: persisted ? receiverProgress : [] });
+    if (persisted && played.scenario.id >= 0) setChapter(Math.min(7, Math.floor(saveRef.current.complete / 10)));
+  }
+
+  function retryResultSave() {
+    const result = pendingResult.current;
+    if (!attempt || !result) return;
+    pendingResult.current = null;
+    settleResult(attempt, result);
+  }
+
   useEffect(() => {
     if (!attempt) return;
-    const token = attempt.token;
+    const activeAttempt = attempt;
+    const token = activeAttempt.token;
     function finish(event: MessageEvent) {
       if (event.origin !== location.origin || event.source !== field.current?.contentWindow ||
           event.data?.token !== token) return;
@@ -96,21 +135,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
       if (event.data.type !== 'bk-legends-result' || gotResult.current || !isLegendsResult(event.data.result)) return;
       gotResult.current = true;
       const result: LegendsResult = event.data.result;
-      const passed = cleared(attempt!.scenario, result);
-      const ghost = attempt!.scenario.id === GHOST_SCENARIO.id;
-      let newBest = false;
-      let receiverProgress: { id: string; wins: number }[] = [];
-      const persisted = passed && change(state => {
-        const next = recordClear(state, attempt!.scenario, result, attempt!.lineup);
-        if (ghost) {
-          newBest = next.ghostBest !== state.ghostBest;
-          receiverProgress = attempt!.lineup.slice(7, 10).map(id => ({ id, wins: ghostTraitWins(next, id) }))
-            .filter(({ id, wins }) => wins > ghostTraitWins(state, id));
-        }
-        return next;
-      });
-      setOutcome({ result, passed, persisted, newBest: persisted && newBest, receiverProgress: persisted ? receiverProgress : [] });
-      if (persisted && attempt!.scenario.id >= 0) setChapter(Math.min(7, Math.floor(saveRef.current.complete / 10)));
+      settleResult(activeAttempt, result);
     }
     window.addEventListener('message', finish);
     dialog.current?.showModal();
@@ -131,6 +156,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
       const token = crypto.randomUUID();
       sessionStorage.setItem(attemptKey(token), JSON.stringify({ scenario, squad: gameSquad(state), ghost: scenario.id === GHOST_SCENARIO.id, boss }));
       gotResult.current = false;
+      pendingResult.current = null;
       setNotice('');
       setFieldFailed(false);
       setOutcome(null);
@@ -170,7 +196,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
     <div className="bkl-cards">{chapterChoices(n).map(id =>
       <PlayerCard key={id} id={id} action="Claim" onAction={event => {
         const claimed = change(state => claimChapter(state, n, id), 'Player added to your collection.');
-        if (claimed && returnFocusToPack) {
+        if (claimed === 'saved' && returnFocusToPack) {
           const pack = event.currentTarget.closest('details');
           if (pack) {
             pack.open = false;
@@ -179,7 +205,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
         }
       }}/>)}</div>
   </div>;
-  const resultPacks = outcome?.persisted && attempt && attempt.scenario.id % 10 === 9
+  const resultPacks = outcome?.saveStatus === 'saved' && attempt && attempt.scenario.id % 10 === 9
     ? [Math.floor(attempt.scenario.id / 10), ...(attempt.scenario.id === CAMPAIGN.length - 1 ? [CHAPTERS.length] : [])]
     : [];
 
@@ -411,16 +437,19 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
           <div><dt>Rushing yards</dt><dd>{outcome.result.rushYards}{attempt.scenario.goal === 'rush' ? ` / ${attempt.scenario.target}` : ''}</dd></div>
           <div><dt>{attempt.scenario.goal === 'shutout' ? 'Points allowed' : 'Plays'}</dt><dd>{attempt.scenario.goal === 'shutout' ? outcome.result.awayScore - attempt.scenario.awayScore : outcome.result.plays}</dd></div>
         </dl>
-        {ghostAttempt ? <>
+        {ghostAttempt && <>
           {outcome.result.ghost && <p>{outcome.newBest ? 'New personal best' : 'Drive time'} · {driveTime(outcome.result.ghost.drive.elapsedMs)}
             {attempt.ghostTargetMs !== undefined && ` · Target ${driveTime(attempt.ghostTargetMs)}`}</p>}
           {outcome.receiverProgress?.map(({ id, wins }) => <strong key={id}>{CARD_BY_ID.get(id)?.name}
             {wins === GHOST_TRAIT_WINS ? ' earned Clutch Receiver.' : ` · Clutch Receiver ${wins}/${GHOST_TRAIT_WINS}`}</strong>)}
-          {!outcome.passed && <p>{goalText(attempt.scenario)}</p>}
-        </> : bossAttempt ? <p>{outcome.passed
-          ? save.bossReward ? 'Boss reward already claimed.' : save.bossCleared ? 'Boss beaten. Choose your specialist in Campaign.' : 'The win could not be saved.'
-          : goalText(attempt.scenario)}</p>
-          : outcome.persisted ? <strong>{attempt.scenario.id < 0 ? '+100 Training Points' : '+1,000 BK Coins'}</strong> : outcome.passed ? <p>This attempt did not add a reward. Check your campaign progress and device storage.</p> : <p>{goalText(attempt.scenario)}</p>}
+        </>}
+        {!outcome.passed && <p>{goalText(attempt.scenario)}</p>}
+        {outcome.passed && bossAttempt && save.bossCleared &&
+          <p>{save.bossReward ? 'Boss reward already claimed.' : 'Boss beaten. Choose your specialist in Campaign.'}</p>}
+        {outcome.saveStatus === 'saved' && !ghostAttempt && !bossAttempt &&
+          <strong>{attempt.scenario.id < 0 ? '+100 Training Points' : '+1,000 BK Coins'}</strong>}
+        {outcome.saveStatus === 'unchanged' && !ghostAttempt && !(bossAttempt && save.bossCleared) &&
+          <p>This attempt did not add a new reward.</p>}
         {resultPacks.length > 0 && <p>
           {resultPacks.length === 2 ? 'Chapter Pack and Legacy Pack unlocked.' : 'Chapter Pack unlocked.'}
         </p>}
@@ -434,6 +463,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
           </details>;
         })}
         {notice && <p className="bkl-notice" role="status">{notice}</p>}
+        {outcome.saveStatus === 'unavailable' && <button className="bkl-gold" onClick={retryResultSave}>Retry saving result</button>}
         {(ghostAttempt || !outcome.passed) && <button onClick={() => launch(attempt.scenario)}>{ghostAttempt && outcome.passed ? 'Play again' : 'Try again'}</button>}
         <button className="bkl-gold" onClick={() => setAttempt(null)}>Back to BK Legends</button>
       </div> : fieldFailed ? <div className="bkl-field-result"><h2>The field couldn’t load</h2><button className="bkl-gold" onClick={() => launch(attempt.scenario)}>Try again</button></div>
