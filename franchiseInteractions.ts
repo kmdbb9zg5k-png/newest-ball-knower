@@ -1,7 +1,7 @@
 import type { InjuryEvent, PlayerLine } from './soloSeasonEngine';
 import type { Player, TeamRatings } from './types';
 
-export type FranchiseScenarioKind = 'playing_time' | 'breakout' | 'mentor' | 'trust_repair' | 'leadership' | 'media_pressure' | 'recovery';
+export type FranchiseScenarioKind = 'playing_time' | 'breakout' | 'mentor' | 'trust_repair' | 'leadership' | 'media_pressure' | 'recovery' | 'trade_demand';
 export type UpgradeFocus = 'physical' | 'awareness' | 'position';
 export type FranchiseNoticeKind = 'story' | 'morale' | 'breakout' | 'injury' | 'upgrade';
 
@@ -164,10 +164,21 @@ function scenarioFor(state: FranchiseInteractionState, roster: Player[], week: n
   if (!candidates.length) return null;
   const focused = focusPlayerId ? candidates.find(player => player.id === focusPlayerId) : null;
   const followUp = state.followUps?.find(item => item.dueWeek <= week && (item.kind !== 'leadership' || week % 3 === 2) && candidates.some(player => player.id === item.playerId));
-  const player = (followUp ? candidates.find(player => player.id === followUp.playerId) : undefined) ?? focused ?? candidates[stableNumber(`${week}:${candidates.map(candidate => candidate.id).join('|')}`) % candidates.length];
-  const kind: FranchiseScenarioKind = followUp?.kind ?? (focused ? (week % 2 ? 'breakout' : 'mentor') : (['playing_time', 'breakout', 'mentor', 'media_pressure', 'leadership'] as const)[(week - 1) % 5]);
+  // Escalate sustained dissatisfaction, not a single bad game. Keep focused My Player meetings intact.
+  const tradeDemand = !focused && !followUp && week >= 3 ? candidates.filter(player => {
+    const relationship = state.relationships?.[player.id];
+    return relationship && relationship.trust <= 40 && relationship.promisesBroken >= 1 && (state.development[player.id]?.morale ?? 99) <= 55 &&
+      !state.decisions.some(decision => decision.playerId === player.id && decision.scenarioId.includes('-trade_demand-') && decision.week >= week - 3);
+  }).sort((a, b) => state.relationships![a.id].trust - state.relationships![b.id].trust || a.id.localeCompare(b.id))[0] : undefined;
+  const player = (followUp ? candidates.find(player => player.id === followUp.playerId) : undefined) ?? tradeDemand ?? focused ?? candidates[stableNumber(`${week}:${candidates.map(candidate => candidate.id).join('|')}`) % candidates.length];
+  const kind: FranchiseScenarioKind = followUp?.kind ?? (tradeDemand ? 'trade_demand' : focused ? (week % 2 ? 'breakout' : 'mentor') : (['playing_time', 'breakout', 'mentor', 'media_pressure', 'leadership'] as const)[(week - 1) % 5]);
   const id = `${week}-${kind}-${player.id}`;
   const relatedTo = followUp?.source;
+  if (kind === 'trade_demand') return { id, week, kind, playerId: player.id, title: 'Player requests a trade', message: `${player.name} has lost confidence after missed promises and wants a change of team. This is a request, not a completed transaction.`, choices: [
+    { id: 'honest', label: 'Try to repair the relationship', detail: '+10 trust and +6 morale. No trade is promised.' },
+    { id: 'team', label: 'Hear the request and review options', detail: '+3 trust and +2 morale. Any roster move must be made through the existing trade rules.' },
+    { id: 'dismiss', label: 'Reject the request', detail: '−8 trust and −8 morale. The player stays on the roster.' },
+  ] };
   if (kind === 'trust_repair') return { id, week, kind, playerId: player.id, relatedTo, title: 'A promise has a second chapter', message: `${player.name} remembers the missed goal. ${relatedTo ?? 'The last conversation damaged trust.'} The next conversation will shape whether the relationship recovers.`, choices: [
     { id: 'honest', label: 'Own the missed promise', detail: 'Rebuild 10 trust and 4 morale. No new stat promise.' },
     { id: 'dismiss', label: 'Move on without addressing it', detail: 'Lose 10 trust and 8 morale; the problem remains in the relationship ledger.' },
@@ -235,7 +246,11 @@ export function respondToFranchiseScenario(state: FranchiseInteractionState, cho
   let development = current;
   let promises = state.promises;
   let body = `${player.name} accepted your decision.`;
-  if (scenario.kind === 'trust_repair') {
+  if (scenario.kind === 'trade_demand') {
+    trustDelta = choiceId === 'honest' ? 10 : choiceId === 'team' ? 3 : -8;
+    development = { ...current, morale: clamp(current.morale + (choiceId === 'honest' ? 6 : choiceId === 'team' ? 2 : -8)) };
+    body = choiceId === 'honest' ? `${player.name} agreed to discuss rebuilding trust. No roster move was made.` : choiceId === 'team' ? `${player.name}'s trade request was acknowledged. Review legal roster moves separately; no trade has been made.` : `${player.name}'s request was rejected. Trust and morale fell; the player remains on the roster.`;
+  } else if (scenario.kind === 'trust_repair') {
     trustDelta = choiceId === 'honest' ? 10 : -10;
     development = { ...current, morale: clamp(current.morale + (choiceId === 'honest' ? 4 : -8)) };
     body = choiceId === 'honest' ? `${player.name} accepted your accountability. Trust is rebuilding; the missed promise remains in the ledger.` : `${player.name} felt the concern was ignored again. Trust fell further.`;
