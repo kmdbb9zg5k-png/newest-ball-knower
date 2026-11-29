@@ -5,12 +5,13 @@ import {SoloPlayerLink,SoloPortrait} from './solo/SoloPresentation';
 import {ModeHelp} from './ModeHelp';
 import {OwnerFinancialBrief,type OwnerCashStatement} from './OwnerFinancialBrief';
 import {BroadcastStage,BroadcastMasthead} from './BroadcastScene';
-import React,{useEffect,useLayoutEffect,useMemo,useState}from'react';
+import React,{useEffect,useLayoutEffect,useMemo,useRef,useState}from'react';
 import{ArrowLeft,Building2,CalendarDays,ChevronRight,Crown,DollarSign,Gavel,Landmark,MapPin,Trophy,Users}from'lucide-react';
 import{nextOwnerDecision,OWNER_DECISIONS,unseenOwnerStoryCount,type OwnerChoice,type OwnerDecision}from'./ownerStoryEngine';
 import{OWNER_CLOUD_CONFLICT_EVENT,OWNER_CLOUD_SYNC_EVENT}from'./CloudSyncProvider';
 import{advanceOwnerSeason,migrateOwnerLegacyWeek,normalizeOwnerAbbr,ownerCalendarWeek,ownerStageLabel,type OwnerSeasonStage}from'./ownerSeasonEngine';
 import{advanceVerifiedOwnerStep,claimPendingVerifiedModeMilestones}from'./modeProgressionCloud';
+import {supabase} from './supabase';
 import{flushAllCloudState,markCloudStateCommitted}from'./cloudSyncCoordinator';
 import{SOLO_OWNER_TEAMS,SOLO_PLAYERS_DATABASE,SOLO_TEAM_THEMES,SOLO_UNIVERSE_VERSION}from'./soloUniverse';
 import{OWNER_PORTRAITS,staffPortraitPlayer,staffPortraitProfile}from'./solo/staffPortraits';
@@ -43,13 +44,22 @@ export const OwnerBusinessMode:React.FC<{onBack:()=>void}>=({onBack})=>{
  const[tab,setTab]=useState<'decision'|'franchise'|'staff'|'history'>('decision');
  useLayoutEffect(()=>{window.scrollTo({top:0,behavior:'instant'});},[intro,tab,state.season,state.week,state.stage]);
  const[verifying,setVerifying]=useState(false);
+ const decisionInFlight=useRef(false);
+ const generation=useRef(0);
+ const authOwner=useRef<string|null|undefined>(undefined);
  const[cloudConflict,setCloudConflict]=useState(false);
  const[cloudPaused,setCloudPaused]=useState(false);
+ const[saveChanged,setSaveChanged]=useState(false);
 
  // Initial restoration and remote update staging belong to CloudSyncProvider.
  // Authoritative saves/conflicts below update this mode without restarting navigation.
 
  useEffect(()=>{
+  const listener=supabase?.auth.onAuthStateChange((_event,session)=>{
+   const owner=session?.user.id ?? null;
+   if(authOwner.current!==undefined && authOwner.current!==owner)generation.current++;
+   authOwner.current=owner;
+  });
   const handleOwnerCloudSaved=(event:Event)=>{
    const synced=normalize((event as CustomEvent<unknown>).detail);
    setState(local=>{
@@ -62,6 +72,8 @@ export const OwnerBusinessMode:React.FC<{onBack:()=>void}>=({onBack})=>{
   window.addEventListener(OWNER_CLOUD_SYNC_EVENT,handleOwnerCloudSaved);
   window.addEventListener(OWNER_CLOUD_CONFLICT_EVENT,handleOwnerCloudConflict);
   return()=>{
+   generation.current++;
+   listener?.data.subscription.unsubscribe();
    window.removeEventListener(OWNER_CLOUD_SYNC_EVENT,handleOwnerCloudSaved);
    window.removeEventListener(OWNER_CLOUD_CONFLICT_EVENT,handleOwnerCloudConflict);
   };
@@ -71,6 +83,7 @@ export const OwnerBusinessMode:React.FC<{onBack:()=>void}>=({onBack})=>{
  const d=nextOwnerDecision(state);
  const unseenStories=unseenOwnerStoryCount(state.usedDecisionIds);
  const save=(p:Partial<State>,trackCash=true)=>{
+  if(decisionInFlight.current)return;
   const cashDelta=typeof p.cashM==='number'?p.cashM-state.cashM:0;
   const n:State={...state,...p,seasonRevenueM:trackCash&&cashDelta>0?state.seasonRevenueM+cashDelta:p.seasonRevenueM??state.seasonRevenueM,seasonExpensesM:trackCash&&cashDelta<0?state.seasonExpensesM-cashDelta:p.seasonExpensesM??state.seasonExpensesM,careerRevenueM:trackCash&&cashDelta>0?state.careerRevenueM+cashDelta:p.careerRevenueM??state.careerRevenueM,careerExpensesM:trackCash&&cashDelta<0?state.careerExpensesM-cashDelta:p.careerExpensesM??state.careerExpensesM,financeHistory:trackCash&&cashDelta? [{season:state.season,period:ownerStageLabel(state.stage,state.week),label:p.history?.[0]||'Organization transaction',openingCashM:state.cashM,decisionCashM:cashDelta,revenueM:0,staffExpenseM:0,closingCashM:state.cashM+cashDelta},...(state.financeHistory||[])].slice(0,50):p.financeHistory??state.financeHistory,updatedAt:Date.now()};
   setState(n);persist(n);
@@ -80,16 +93,25 @@ export const OwnerBusinessMode:React.FC<{onBack:()=>void}>=({onBack})=>{
  const invest=()=>{if(state.cashM<25)return;save({cashM:state.cashM-25,facilityLevel:state.facilityLevel+1,stadium:clamp(state.stadium+7),staffMorale:clamp(state.staffMorale+4),history:[`Invested $25M in organization facilities. Facility level is now ${state.facilityLevel+1}.`,...state.history]});};
  const studyRelocation=()=>{if(state.cashM<10||state.relocationMarket==='None'||state.relocationProgress>=100)return;const progress=Math.min(100,state.relocationProgress+25);save({cashM:state.cashM-10,relocationProgress:progress,leagueInfluence:clamp(state.leagueInfluence+2),fanTrust:clamp(state.fanTrust-3),history:[`Paid $10M to study relocation to ${state.relocationMarket}. Study is ${progress}% complete.`,...state.history]});};
  const choose=async(c:OwnerChoice)=>{
-  if(verifying)return;setVerifying(true);
+  if(decisionInFlight.current)return;
+  decisionInFlight.current=true;setSaveChanged(false);setVerifying(true);
+  const run=generation.current;
+  const savedOwner=()=>{try{return localStorage.getItem('ballknower_cloud_owner_v1');}catch{return null;}};
+  const owner=savedOwner();
+  const initialAuth=authOwner.current;
+  const isCurrent=()=>run===generation.current && owner===savedOwner()
+   && (owner ? authOwner.current===undefined || authOwner.current===owner : authOwner.current===initialAuth);
+
   try{
    const currentState=state;
    try{
     await flushAllCloudState();
    }catch(error){
     console.warn('Owner baseline cloud save unavailable; decision paused',error);
-    setCloudPaused(true);
+    if(isCurrent())setCloudPaused(true);
     return;
    }
+   if(!isCurrent())return;
    const baseline=restore();
    const comparableOwnerState=(value:State)=>JSON.stringify({...value,cloudRevision:0});
    if(comparableOwnerState(baseline)!==comparableOwnerState(currentState)){
@@ -121,12 +143,19 @@ export const OwnerBusinessMode:React.FC<{onBack:()=>void}>=({onBack})=>{
    let committedOwnerState:State|null=null;
    const ownerOutcomes={won:buildDecisionState(true,true,baseline.cloudRevision),lost:buildDecisionState(false,true,baseline.cloudRevision)};
    try{
-    const result=await advanceVerifiedOwnerStep({abbr:baseline.abbr,season:baseline.season,week:baseline.week,stage:baseline.stage,wins:baseline.wins,losses:baseline.losses,playoffSeed:baseline.playoffSeed||null},baseline,ownerOutcomes,baseline.gm?.id,baseline.coach?.id);
-    const committedState=result.ownerState&&typeof result.ownerState==='object'?result.ownerState as Record<string,unknown>:null;
-    const committedRevision=Math.max(0,Number(committedState?.cloudRevision)||0);
-    if(result.verified&&typeof result.won==='boolean'&&committedRevision>baseline.cloudRevision){won=result.won;verified=true;committedOwnerState=normalize(committedState);}
-   }catch(error){console.warn('Owner verified run unavailable; continuing local career without universal reward',error);}
+    if(owner){
+     const result=await advanceVerifiedOwnerStep({abbr:baseline.abbr,season:baseline.season,week:baseline.week,stage:baseline.stage,wins:baseline.wins,losses:baseline.losses,playoffSeed:baseline.playoffSeed||null},baseline,ownerOutcomes,baseline.gm?.id,baseline.coach?.id,owner);
+     const committedState=result.ownerState&&typeof result.ownerState==='object'?result.ownerState as Record<string,unknown>:null;
+     const committedRevision=Math.max(0,Number(committedState?.cloudRevision)||0);
+     if(result.verified&&typeof result.won==='boolean'&&committedRevision>baseline.cloudRevision){won=result.won;verified=true;committedOwnerState=normalize(committedState);}
+    }
+   }catch(error){if(error instanceof DOMException && error.name==='AbortError')return;console.warn('Owner verified run unavailable; continuing local career without universal reward',error);}
+   if(!isCurrent())return;
    const nextState=committedOwnerState??buildDecisionState(won,false,baseline.cloudRevision);
+   const latest=restore();
+   if(JSON.stringify(latest)!==JSON.stringify(baseline) && JSON.stringify(latest)!==JSON.stringify(nextState)){
+    setState(latest);setSaveChanged(true);return;
+   }
    setState(nextState);persist(nextState);
    if(committedOwnerState)markCloudStateCommitted(SAVE_KEY,JSON.stringify(nextState));
    if(verified){
@@ -135,7 +164,7 @@ export const OwnerBusinessMode:React.FC<{onBack:()=>void}>=({onBack})=>{
     }catch(error){console.warn('Owner milestone claim deferred; the atomic server milestone remains replayable',error);}
    }
    try{navigator.vibrate?.(won?[35,45,70]:[80]);}catch{}
-  }finally{setVerifying(false);}
+  }finally{decisionInFlight.current=false;setVerifying(false);}
  };
 
  if(intro<3)return <BroadcastStage scene="suite" page="owner" quiet={verifying} className="min-h-[100dvh] bg-[#05070b] p-5 text-white"><button onClick={onBack} className="min-h-11 rounded-full border border-white/10 px-4 text-xs font-black"><ArrowLeft className="mr-2 inline" size={16}/>BACK</button><div className="mx-auto max-w-3xl"><BroadcastMasthead compact eyebrow="Front office / business" title="Owner Office" subtitle="Your franchise. Your decisions. Your legacy."/></div><div className="mx-auto mt-3 max-w-3xl rounded-3xl border border-amber-300/25 bg-[#0c1018] p-6">{intro<2?<><OwnerArtwork scene="suite" caption="Your franchise starts here"/><div className="text-xs font-black tracking-widest text-amber-300">OWNER CAREER · {OWNER_DECISIONS.length} AUTHORED STORYLINES</div><h1 className="mt-3 text-4xl font-black">{intro===0?'YOU BOUGHT EVERY PROBLEM.':'EVERY CHOICE COMES BACK.'}</h1><p className="mt-4 text-sm leading-7 text-zinc-400">Handle stars, staff, stadium money, angry fans, league politics and years of consequences. Completed situations stay completed across every season.</p><button onClick={()=>setIntro(intro+1)} className="mt-6 min-h-12 w-full rounded-2xl bg-amber-300 font-black text-black">CONTINUE</button></>:<><h1 className="text-3xl font-black">WHO OWNS THE ROOM?</h1><input value={name} onChange={e=>setName(e.target.value)} aria-label="Owner name" placeholder="Owner name" className="mt-5 min-h-12 w-full rounded-2xl bg-black/40 px-4"/><select aria-label="Owner franchise" value={teamPick} onChange={e=>setTeamPick(e.target.value)} className="mt-3 min-h-12 w-full rounded-2xl bg-black px-4">{TEAMS.map(t=><option key={t[0]} value={t[0]}>{t[1]}</option>)}</select><div className="mt-5 text-[10px] font-black tracking-[.2em] text-amber-300">CHOOSE YOUR OWNER PORTRAIT</div><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">{OWNER_PORTRAITS.map(profile=><button key={profile.id} type="button" aria-pressed={portraitPick===profile.id} onClick={()=>setPortraitPick(profile.id)} className={`overflow-hidden rounded-2xl border p-2 text-left ${portraitPick===profile.id?'border-amber-300 bg-amber-300/10':'border-white/10 bg-black/25'}`}><SoloPortrait player={staffPortraitPlayer(profile,name.trim()||profile.name)} size="card" className="!h-auto !w-full aspect-[4/5] !rounded-xl"/><b className="mt-2 block text-xs">{profile.name}</b></button>)}</div><button disabled={!name.trim()} onClick={()=>{save({ownerName:name.trim(),portraitId:portraitPick,abbr:teamPick});setIntro(3)}} className="mt-5 min-h-12 w-full rounded-2xl bg-amber-300 font-black text-black disabled:opacity-30">BEGIN MY LEGACY</button></>}</div></BroadcastStage>;
@@ -144,11 +173,14 @@ export const OwnerBusinessMode:React.FC<{onBack:()=>void}>=({onBack})=>{
  const franchiseValue=Math.max(.5,Number(team[4])+state.legacy*.025+(state.careerWins-state.careerLosses)*.008+(state.facilityLevel-1)*.12+(state.cashM-350)/2000);
  return <BroadcastStage scene="suite" page="owner" quiet={verifying} className="min-h-[100dvh] bg-[#06080d] p-4 text-white"><div className="mx-auto max-w-5xl"><BroadcastMasthead compact eyebrow="Front office / business" title="Owner Office" subtitle={`${state.ownerName} · ${team[1]}`}/><header className="flex items-center justify-between"><button onClick={onBack} className="min-h-11 rounded-full border border-white/10 px-4 text-xs font-black"><ArrowLeft className="mr-2 inline" size={16}/>SOLO</button><div className="flex items-center gap-3 text-right"><SoloPortrait player={staffPortraitPlayer(ownerPortrait,state.ownerName)} size="avatar" className="!h-12 !w-12 !rounded-xl"/><b className="text-xs text-amber-300">{state.season} · {ownerStageLabel(state.stage,state.week)}</b></div></header>{cloudPaused&&<div className="mt-3 rounded-2xl border border-amber-300/25 bg-amber-300/10 p-4 text-xs font-bold leading-5 text-amber-100">Your Owner progress could not reach the cloud, so this decision was not applied. Check your connection and choose again.<button onClick={()=>setCloudPaused(false)} className="mt-3 min-h-11 w-full rounded-xl border border-amber-300/30 px-4 text-[10px] font-black uppercase text-amber-200">DISMISS</button></div>}{cloudConflict&&<div className="mt-3 rounded-2xl border border-amber-300/25 bg-amber-300/10 p-4 text-xs font-bold leading-5 text-amber-100">Another device saved newer Owner progress first. The cloud version was restored, and this device’s conflicting action was kept as a local backup instead of overwriting it.<button onClick={()=>setCloudConflict(false)} className="mt-3 min-h-11 w-full rounded-xl border border-amber-300/30 px-4 text-[10px] font-black uppercase text-amber-200">DISMISS</button></div>}<nav aria-label="Owner career sections" className="bk-owner-tabs sticky top-0 z-20 -mx-4 mt-3 flex gap-1 overflow-x-auto border-y border-white/10 bg-[#06080d]/95 px-4 py-2">{(['decision','franchise','staff','history']as const).map(x=><button key={x} aria-pressed={tab===x} onClick={()=>setTab(x)} className={`min-h-11 shrink-0 rounded-xl px-4 text-xs font-black uppercase ${tab===x?'bg-amber-300 text-black':'bg-white/5 text-zinc-400'}`}>{x}</button>)}</nav>
  <div className="mt-3"><ModeHelp mode="owner"/></div>
+ {saveChanged&&<p role="status" className="mt-3 text-sm text-amber-200">Your Owner save changed while the decision was pending. Your latest progress is open.</p>}
+ {verifying&&<p role="status" className="mt-3 text-sm text-amber-200">Saving your decision. Franchise and staff changes will reopen when it finishes.</p>}
+ <fieldset disabled={verifying} aria-label="Owner career actions" className="min-w-0 border-0 p-0">
  {tab==='decision'&&<div data-owner-decision={d.id}>{state.lastOutcome&&<div className="mt-4 rounded-2xl border border-emerald-400/20 bg-emerald-400/10 p-4"><div className="text-[10px] font-black tracking-widest text-emerald-300">LAST DECISION</div><p className="mt-1 text-xs font-bold leading-5 text-zinc-300">{state.lastOutcome}</p></div>}<div className="mt-4"><Scene d={d} teamAbbr={state.abbr}/></div><section className="mt-3 rounded-3xl border border-amber-300/20 bg-[#0d121b] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2 text-[10px] font-black tracking-widest text-amber-300"><CalendarDays size={15}/>{d.eyebrow}</div><div className="rounded-full border border-white/10 bg-black/30 px-3 py-1 text-[9px] font-black text-zinc-400">{verifying?'VERIFYING RESULT…':unseenStories>0?`${unseenStories} NEW STORIES LEFT`:'ADAPTIVE LEGACY STORY'}</div></div><h1 className="mt-2 text-3xl font-black">{d.title}</h1><p className="mt-3 text-sm font-bold leading-6 text-zinc-300">{d.scene}</p><p className="mt-2 text-xs leading-5 text-zinc-500">{d.pressure}</p>{state.gm&&state.coach?<div className="mt-4 grid gap-2">{d.choices.map(c=><button key={c.label} disabled={verifying} onClick={()=>void choose(c)} className="flex min-h-16 items-center justify-between rounded-2xl border border-white/10 p-3 text-left active:border-amber-300/50 active:bg-amber-300/5 disabled:opacity-50"><span><b className="block">{c.label}</b><small className="text-zinc-500">{c.detail}</small></span><ChevronRight className="shrink-0 text-amber-300"/></button>)}</div>:<button onClick={()=>setTab('staff')} className="mt-4 min-h-12 w-full rounded-2xl bg-amber-300 font-black text-black">BUILD YOUR FRONT OFFICE FIRST</button>}</section>{state.gm&&state.coach&&<div className="mt-5"><SoloCareerDecision mode="owner" timing={{season:state.season,week:state.week}}/></div>}</div>}
  {tab==='franchise'&&<div className="mt-4 space-y-4"><OwnerFinancialBrief state={state}/><section className="rounded-3xl border border-white/10 bg-[#0d121b] p-5"><OwnerArtwork scene="stadium" caption="Stadium & franchise"/><Crown className="text-amber-300"/><h2 className="mt-2 text-3xl font-black">{team[1]}</h2><p className="text-xs text-zinc-500">{team[2]} · {Number(team[3]).toLocaleString()} seats</p><div className="mt-4 flex flex-wrap gap-2 text-xs font-black"><span className="rounded-full bg-white/5 p-2"><Trophy className="inline" size={13}/> SEASON {state.wins}-{state.losses}</span><span className="rounded-full bg-white/5 p-2"><Trophy className="inline" size={13}/> CAREER {state.careerWins}-{state.careerLosses}</span><span className="rounded-full bg-white/5 p-2"><DollarSign className="inline" size={13}/> {money(state.cashM)}</span><span className="rounded-full bg-white/5 p-2"><Landmark className="inline" size={13}/> ${franchiseValue.toFixed(2)}B VALUE</span></div><div className="mt-4 grid grid-cols-3 gap-2">{[['RATING',grade],['FANS',state.fanTrust],['STADIUM',state.stadium],['APPROVAL',state.approval],['STAFF',Math.round(state.staffMorale)],['POWER',state.leagueInfluence],['FACILITY',state.facilityLevel],['STORIES',state.usedDecisionIds.length],['LEGACY',state.legacy]].map(([l,v])=><div key={String(l)} className="min-w-0 rounded-xl bg-black/25 p-3"><small className="block truncate text-zinc-500">{l}</small><b className="text-xl">{v}</b></div>)}</div></section><section className="rounded-3xl border border-white/10 bg-[#0d121b] p-5"><DollarSign className="text-amber-300"/><h3 className="mt-2 text-xl font-black">STADIUM PRICES</h3><div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="rounded-2xl bg-black/25 p-4 text-xs font-black">AVERAGE TICKET · ${state.ticketPrice}<input aria-label="Average ticket price" type="range" min="60" max="350" step="5" value={state.ticketPrice} onChange={e=>save({ticketPrice:Number(e.target.value),fanTrust:clamp(state.fanTrust+(Number(e.target.value)<state.ticketPrice?1:-1))})} className="mt-3 w-full accent-amber-300"/></label><label className="rounded-2xl bg-black/25 p-4 text-xs font-black">PARKING · ${state.parkingPrice}<input aria-label="Parking price" type="range" min="10" max="100" step="5" value={state.parkingPrice} onChange={e=>save({parkingPrice:Number(e.target.value),fanTrust:clamp(state.fanTrust+(Number(e.target.value)<state.parkingPrice?1:-1))})} className="mt-3 w-full accent-amber-300"/></label></div></section><section className="grid gap-4 md:grid-cols-2"><div className="rounded-3xl border border-white/10 bg-[#0d121b] p-5"><Building2 className="text-amber-300"/><h3 className="mt-2 text-xl font-black">INVEST IN THE ORGANIZATION</h3><p className="mt-2 text-xs leading-5 text-zinc-500">Upgrade training, medical and football operations. Each level raises stadium and staff strength.</p><button disabled={state.cashM<25} onClick={invest} className="mt-4 min-h-12 w-full rounded-xl bg-amber-300 text-xs font-black text-black disabled:opacity-30">INVEST $25M · LEVEL {state.facilityLevel+1}</button></div><div className="rounded-3xl border border-white/10 bg-[#0d121b] p-5"><MapPin className="text-amber-300"/><h3 className="mt-2 text-xl font-black">RELOCATION STUDY</h3><select aria-label="Relocation market" value={state.relocationMarket} onChange={e=>save({relocationMarket:e.target.value,relocationProgress:0})} className="mt-3 min-h-12 w-full rounded-xl bg-black px-3 text-xs font-black">{RELOCATION_MARKETS.map(city=><option key={city}>{city}</option>)}</select><div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full bg-amber-300" style={{width:`${state.relocationProgress}%`}}/></div><p className="mt-2 text-[10px] text-zinc-500">{state.relocationProgress}% complete · studies affect money, fans and league influence but do not move the team automatically.</p><button disabled={state.cashM<10||state.relocationMarket==='None'||state.relocationProgress>=100} onClick={studyRelocation} className="mt-3 min-h-12 w-full rounded-xl border border-amber-300/30 text-xs font-black text-amber-200 disabled:opacity-30">FUND NEXT PHASE · $10M</button></div></section></div>}
  {tab==='staff'&&<section className="mt-4 rounded-3xl border border-white/10 bg-[#0d121b] p-5"><OwnerArtwork scene="staff" caption="Build your front office"/><Users className="text-amber-300"/><h2 className="mt-2 text-2xl font-black">FRONT OFFICE</h2>{!state.gm?<Board title="GENERAL MANAGER" people={GMS} hire={p=>hire('gm',p)}/>:<><Card p={state.gm}/><button onClick={()=>fire('gm')} className="mt-2 min-h-11 w-full rounded-xl border border-red-400/20 text-xs font-black text-red-300">FIRE / REPLACE GM · {money(state.gm.costM*.5)} BUYOUT</button></>} {!state.coach?<Board title="HEAD COACH" people={COACHES} hire={p=>hire('coach',p)}/>:<><Card p={state.coach}/><button onClick={()=>fire('coach')} className="mt-2 min-h-11 w-full rounded-xl border border-red-400/20 text-xs font-black text-red-300">FIRE / REPLACE COACH · {money(state.coach.costM*.5)} BUYOUT</button></>}</section>}
  {tab==='history'&&<div className="mt-4 space-y-4"><OwnerFinancialBrief state={state}/><section className="rounded-3xl border border-amber-300/20 bg-[#0d121b] p-5"><Crown className="text-amber-300"/><h2 className="mt-2 text-2xl font-black">OWNER RÉSUMÉ</h2><div className="mt-4"><OwnerArtwork scene="heritage" caption="The legacy you leave"/></div><div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">{[['SEASONS',state.seasonsCompleted],['CAREER',`${state.careerWins}-${state.careerLosses}`],['PLAYOFFS',state.playoffAppearances],['CONF. TITLES',state.conferenceTitles],['LEGACY BOWLS',state.championships],['REVENUE',money(state.careerRevenueM)],['GM HIRES/FIRES',`${state.gmHires}/${state.gmFires}`],['HC HIRES/FIRES',`${state.coachHires}/${state.coachFires}`]].map(([label,value])=><div key={String(label)} className="rounded-xl bg-black/25 p-3"><small className="block text-zinc-500">{label}</small><b className="text-lg">{value}</b></div>)}</div></section><section className="rounded-3xl border border-white/10 bg-[#0d121b] p-5"><Gavel className="text-amber-300"/><h2 className="mt-2 text-2xl font-black">LEGACY LEDGER</h2><p className="mt-1 text-xs text-zinc-500">{state.usedDecisionIds.length} unique ownership situations completed. Nothing in this ledger returns to the story deck.</p><div className="mt-4 space-y-2">{state.history.length?state.history.map((h,i)=><div key={i} className="rounded-xl bg-black/25 p-3 text-xs leading-5">{h}</div>):<p className="text-zinc-500">Your first decision will define the franchise.</p>}</div></section></div>}
- </div></BroadcastStage>;
+ </fieldset></div></BroadcastStage>;
 };
 const Card=({p}:{p:Staff})=><div className="mt-3 flex items-center gap-3 rounded-2xl border border-emerald-400/20 p-3"><Face p={p}/><div><b>{p.name}</b><div className="text-xs text-zinc-500">{p.role}</div></div></div>;
 const Board=({title,people,hire}:{title:string;people:Staff[];hire:(p:Staff)=>void})=><div className="mt-5"><small className="font-black tracking-widest text-zinc-500">HIRE A {title}</small><div className="mt-2 grid gap-2">{people.map(p=><button key={p.id} onClick={()=>hire(p)} className="flex min-h-20 items-center gap-3 rounded-2xl border border-white/10 p-3 text-left"><Face p={p}/><div className="min-w-0 flex-1"><b>{p.name}</b><div className="text-xs text-zinc-500">{p.role}</div><small>FB {p.football} · CULT {p.culture}</small></div><b className="text-xs text-emerald-300">{money(p.costM)}/YR</b></button>)}</div></div>;
