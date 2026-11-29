@@ -128,7 +128,15 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
     if (!confirmLeave) return;
     const modal = leaveDialog.current;
     modal?.showModal();
-    return () => modal?.close();
+    // Focus belongs to the host while the prompt is open, so the field will
+    // not receive a second blur if the player switches windows here.
+    const pauseOnWindowBlur = () => field.current?.contentWindow?.dispatchEvent(new Event('bk-legends-host-blur'));
+    window.addEventListener('blur', pauseOnWindowBlur);
+    return () => {
+      window.removeEventListener('blur', pauseOnWindowBlur);
+      modal?.close();
+      if (field.current && !field.current.inert && document.hasFocus()) field.current.focus({ preventScroll: true });
+    };
   }, [confirmLeave]);
 
   function retryResultSave() {
@@ -485,7 +493,10 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
       <header><span><strong>{attempt.scenario.title}</strong><small>{ghostAttempt && save.ghostBest && !outcome
         ? `Best to beat · ${driveTime(save.ghostBest.elapsedMs)} · ${save.ghostBest.plays} plays`
         : goalText(attempt.scenario)}</small></span>
-        <button aria-label="Leave challenge" onClick={requestLeave}><X aria-hidden="true"/></button></header>
+        <button aria-label="Leave challenge" onPointerDown={event => {
+          // Keep focus in the field until the confirmation makes it inert.
+          if (field.current && document.activeElement === field.current) event.preventDefault();
+        }} onClick={requestLeave}><X aria-hidden="true"/></button></header>
       {outcome ? <div className="bkl-field-result"><h2>{outcome.passed ? 'Challenge cleared' : 'Objective incomplete'}</h2>
         <p>Final score · BK Legends {outcome.result.homeScore}–{outcome.result.awayScore} {opponentName(attempt.scenario)}</p>
         <dl className="bkl-field-stats" aria-label="Challenge stats">
