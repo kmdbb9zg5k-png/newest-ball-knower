@@ -39,6 +39,8 @@ export type FranchiseDecision = { scenarioId: string; week: number; choiceId: st
 export type FranchiseRelationship = { playerId: string; trust: number; meetings: number; promisesKept: number; promisesBroken: number; lastOutcome?: string };
 export type FranchiseFollowUp = { id: string; playerId: string; dueWeek: number; kind: 'trust_repair' | 'leadership' | 'recovery'; source: string };
 
+export type FranchiseTradeRequest = { playerId: string; openedSeason: number; openedWeek: number; weeksOpen: number; status: 'requested' | 'practice_holdout' };
+
 export type FranchiseInteractionState = {
   version: 1;
   development: Record<string, PlayerDevelopment>;
@@ -51,6 +53,7 @@ export type FranchiseInteractionState = {
   relationships?: Record<string, FranchiseRelationship>;
   followUps?: FranchiseFollowUp[];
   resolvedWeeks?: string[];
+  tradeRequests?: Record<string, FranchiseTradeRequest>;
 };
 
 const TRACKED_POSITIONS = new Set(['QB', 'RB', 'FB', 'WR', 'TE', 'EDGE', 'DT', 'DE', 'NT', 'LB', 'CB', 'S', 'FS', 'SS', 'K', 'P']);
@@ -73,6 +76,7 @@ export function createFranchiseInteractions(roster: Player[], week = 1, focusPla
     relationships: {},
     followUps: [],
     resolvedWeeks: [],
+    tradeRequests: {},
   };
   return generateScenario ? ensureFranchiseWeek(state, roster, week, focusPlayerId) : state;
 }
@@ -99,6 +103,7 @@ export function syncFranchiseInteractions(state: FranchiseInteractionState, rost
   return {
     ...state,
     development,
+    tradeRequests: Object.fromEntries(Object.entries(state.tradeRequests ?? {}).filter(([id, request]) => ids.has(id) && request?.playerId === id && Number.isInteger(request.openedSeason) && Number.isInteger(request.openedWeek) && Number.isSafeInteger(request.weeksOpen) && request.weeksOpen >= 0 && ['requested', 'practice_holdout'].includes(request.status))),
     season: Number.isInteger(state.season) ? state.season : 2026,
     relationships: Object.fromEntries(roster.map(player => [player.id, relationshipFor(player, state.relationships?.[player.id])])),
     followUps: (Array.isArray(state.followUps) ? state.followUps : []).filter(item => ids.has(item.playerId) && Number.isInteger(item.dueWeek) && ['trust_repair', 'leadership', 'recovery'].includes(item.kind)).slice(-20),
@@ -118,7 +123,7 @@ export function franchiseWeeklyBriefing(state: FranchiseInteractionState, roster
   const synced = syncFranchiseInteractions(state, roster);
   const relationships = Object.values(synced.relationships!).sort((a, b) => a.trust - b.trust || b.promisesBroken - a.promisesBroken);
   const points = Object.values(synced.development).reduce((sum, item) => sum + item.upgradePoints, 0);
-  return { relationships, points, promises: synced.promises, followUps: synced.followUps!, morale: roster.length ? Math.round(Object.values(synced.development).reduce((sum, item) => sum + item.morale, 0) / roster.length) : 0 };
+  return { relationships, points, tradeRequests: Object.values(synced.tradeRequests!), promises: synced.promises, followUps: synced.followUps!, morale: roster.length ? Math.round(Object.values(synced.development).reduce((sum, item) => sum + item.morale, 0) / roster.length) : 0 };
 }
 
 export function franchiseMoraleModifier(state: FranchiseInteractionState, roster: Player[]) {
@@ -138,7 +143,9 @@ export function franchiseMoraleModifier(state: FranchiseInteractionState, roster
 }
 
 export function ratingsWithFranchiseMorale(ratings: TeamRatings, state: FranchiseInteractionState, roster: Player[]): TeamRatings {
-  const modifier = franchiseMoraleModifier(state, roster);
+  // A practice holdout disrupts preparation, not game-day eligibility.
+  const holdouts = roster.filter(player => state.tradeRequests?.[player.id]?.status === 'practice_holdout').length;
+  const modifier = franchiseMoraleModifier(state, roster) - Math.min(2, holdouts);
   if (!modifier) return ratings;
   const adjusted = { ...ratings };
   const keys: Array<keyof Pick<TeamRatings, 'overall' | 'offense' | 'defense' | 'passing' | 'rushing' | 'passProtection' | 'runBlocking' | 'passRush' | 'runDefense' | 'coverage'>> = [
@@ -167,14 +174,15 @@ function scenarioFor(state: FranchiseInteractionState, roster: Player[], week: n
   // Escalate sustained dissatisfaction, not a single bad game. Keep focused My Player meetings intact.
   const tradeDemand = !focused && !followUp && week >= 3 ? candidates.filter(player => {
     const relationship = state.relationships?.[player.id];
-    return relationship && relationship.trust <= 40 && relationship.promisesBroken >= 1 && (state.development[player.id]?.morale ?? 99) <= 55 &&
+    const unresolved = state.tradeRequests?.[player.id];
+    return relationship && (unresolved || (relationship.trust <= 40 && relationship.promisesBroken >= 1 && (state.development[player.id]?.morale ?? 99) <= 55)) &&
       !state.decisions.some(decision => decision.playerId === player.id && decision.scenarioId.includes('-trade_demand-') && decision.week >= week - 3);
   }).sort((a, b) => state.relationships![a.id].trust - state.relationships![b.id].trust || a.id.localeCompare(b.id))[0] : undefined;
   const player = (followUp ? candidates.find(player => player.id === followUp.playerId) : undefined) ?? tradeDemand ?? focused ?? candidates[stableNumber(`${week}:${candidates.map(candidate => candidate.id).join('|')}`) % candidates.length];
   const kind: FranchiseScenarioKind = followUp?.kind ?? (tradeDemand ? 'trade_demand' : focused ? (week % 2 ? 'breakout' : 'mentor') : (['playing_time', 'breakout', 'mentor', 'media_pressure', 'leadership'] as const)[(week - 1) % 5]);
   const id = `${week}-${kind}-${player.id}`;
   const relatedTo = followUp?.source;
-  if (kind === 'trade_demand') return { id, week, kind, playerId: player.id, title: 'Player requests a trade', message: `${player.name} has lost confidence after missed promises and wants a change of team. This is a request, not a completed transaction.`, choices: [
+  if (kind === 'trade_demand') return { id, week, kind, playerId: player.id, title: state.tradeRequests?.[player.id]?.status === 'practice_holdout' ? 'Player skips practice' : 'Player requests a trade', message: state.tradeRequests?.[player.id] ? `${player.name}'s trade request remains open. ${state.tradeRequests[player.id].status === 'practice_holdout' ? 'Missed practice reduces team preparation ratings; the player remains eligible for games. ' : ''}No roster move has been made.` : `${player.name} has lost confidence after missed promises and wants a change of team. This is a request, not a completed transaction.`, choices: [
     { id: 'honest', label: 'Try to repair the relationship', detail: '+10 trust and +6 morale. No trade is promised.' },
     { id: 'team', label: 'Hear the request and review options', detail: '+3 trust and +2 morale. Any roster move must be made through the existing trade rules.' },
     { id: 'dismiss', label: 'Reject the request', detail: '−8 trust and −8 morale. The player stays on the roster.' },
@@ -245,11 +253,20 @@ export function respondToFranchiseScenario(state: FranchiseInteractionState, cho
   let trustDelta = 0;
   let development = current;
   let promises = state.promises;
+  const tradeRequests = { ...state.tradeRequests };
   let body = `${player.name} accepted your decision.`;
   if (scenario.kind === 'trade_demand') {
     trustDelta = choiceId === 'honest' ? 10 : choiceId === 'team' ? 3 : -8;
     development = { ...current, morale: clamp(current.morale + (choiceId === 'honest' ? 6 : choiceId === 'team' ? 2 : -8)) };
     body = choiceId === 'honest' ? `${player.name} agreed to discuss rebuilding trust. No roster move was made.` : choiceId === 'team' ? `${player.name}'s trade request was acknowledged. Review legal roster moves separately; no trade has been made.` : `${player.name}'s request was rejected. Trust and morale fell; the player remains on the roster.`;
+    const existing = tradeRequests[player.id];
+    if (choiceId === 'honest' && relationship.trust + trustDelta >= 55 && development.morale >= 55) {
+      delete tradeRequests[player.id];
+      body += ' The player withdrew the trade request and returned to normal practice.';
+    } else {
+      tradeRequests[player.id] = existing ?? { playerId: player.id, openedSeason: state.season ?? 2026, openedWeek: scenario.week, weeksOpen: 0, status: 'requested' };
+      body += ' The trade request stays open.';
+    }
   } else if (scenario.kind === 'trust_repair') {
     trustDelta = choiceId === 'honest' ? 10 : -10;
     development = { ...current, morale: clamp(current.morale + (choiceId === 'honest' ? 4 : -8)) };
@@ -281,7 +298,7 @@ export function respondToFranchiseScenario(state: FranchiseInteractionState, cho
     trustDelta = 1;
     body = `${player.name} agreed to stay focused on the team plan.`;
   }
-  let next: FranchiseInteractionState = { ...state, development: { ...state.development, [player.id]: development }, relationships: { ...state.relationships, [player.id]: { ...relationship, trust: clamp(relationship.trust + trustDelta, 0, 100), meetings: relationship.meetings + 1, lastOutcome: body } }, promises, pendingScenario: null, decisions: [...state.decisions, { scenarioId: scenario.id, week: scenario.week, choiceId, season: state.season, playerId: player.id, outcome: body }].slice(-40) };
+  let next: FranchiseInteractionState = { ...state, tradeRequests, development: { ...state.development, [player.id]: development }, relationships: { ...state.relationships, [player.id]: { ...relationship, trust: clamp(relationship.trust + trustDelta, 0, 100), meetings: relationship.meetings + 1, lastOutcome: body } }, promises, pendingScenario: null, decisions: [...state.decisions, { scenarioId: scenario.id, week: scenario.week, choiceId, season: state.season, playerId: player.id, outcome: body }].slice(-40) };
   next = addNotice(next, { id: `decision-${scenario.id}`, week: scenario.week, kind: scenario.kind === 'breakout' ? 'breakout' : 'morale', title: scenario.title, body });
   if (development.upgradePoints > current.upgradePoints) next = addNotice(next, { id: `upgrade-decision-${scenario.id}`, week: scenario.week, kind: 'upgrade', title: 'Player upgrade available', body: `${player.name} earned an upgrade point from focused development.` });
   return next;
@@ -356,6 +373,23 @@ export function resolveFranchiseWeek(state: FranchiseInteractionState, roster: P
     next = { ...next, followUps: [...next.followUps!, { id: `recovery:${next.season}:${week}:${injury.playerId}`, playerId: injury.playerId, dueWeek: week + 1, kind: 'recovery' as const, source: `${injury.playerName} was injured in Week ${week}.` }].slice(-20) };
     next = addNotice(next, { id: `injury-${week}-${injury.playerId}`, week, kind: 'injury', title: `${injury.severity} injury`, body: `${injury.playerName} will miss approximately ${injury.weeks} week${injury.weeks === 1 ? '' : 's'}.` });
   }
+  const tradeRequests = { ...next.tradeRequests };
+  for (const [id, request] of Object.entries(tradeRequests)) {
+    const player = nextRoster.find(item => item.id === id);
+    if (!player) continue;
+    const relationship = next.relationships?.[id];
+    const morale = next.development[id]?.morale ?? 99;
+    if ((relationship?.trust ?? 0) >= 55 && morale >= 55) {
+      delete tradeRequests[id];
+      next = addNotice(next, { id: `trade-withdrawn:${next.season}:${week}:${id}`, week, kind: 'morale', title: 'Trade request withdrawn', body: `${player.name} has rebuilt trust and returned to normal practice.` });
+      continue;
+    }
+    const weeksOpen = request.weeksOpen + 1;
+    const holdout = request.status === 'practice_holdout' || (weeksOpen >= 2 && (relationship?.trust ?? 100) <= 35 && morale <= 45);
+    tradeRequests[id] = { ...request, weeksOpen, status: holdout ? 'practice_holdout' : 'requested' };
+    if (holdout && request.status !== 'practice_holdout') next = addNotice(next, { id: `practice-holdout:${next.season}:${week}:${id}`, week, kind: 'morale', title: 'Practice holdout', body: `${player.name} is skipping practice. Team preparation ratings are reduced; game-day eligibility and contract are unchanged.` });
+  }
+  next = { ...next, tradeRequests };
   const afterPoints = Object.values(next.development).reduce((sum, item) => sum + item.upgradePoints, 0);
   if (afterPoints > beforePoints) next = addNotice(next, { id: `upgrade-${week}`, week, kind: 'upgrade', title: 'Player upgrade available', body: `${afterPoints - beforePoints} new upgrade point${afterPoints - beforePoints === 1 ? ' is' : 's are'} ready to spend.` });
   return { state: next, roster: nextRoster };
