@@ -6,9 +6,13 @@ const origin = process.env.STORE_TEST_ORIGIN || 'http://127.0.0.1:4188';
 const server = process.env.STORE_TEST_ORIGIN ? null : spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4188'], {stdio:'ignore'});
 let browser;
 let stage = 'starting';
-const checkpoint = value => { stage = value; console.log(value); };
 const watchdog = setTimeout(() => { console.error('Store browser check stalled at: ' + stage); server?.kill('SIGKILL'); process.exit(1); }, 240000);
 watchdog.unref();
+const checkpoint = value => {
+  stage = value;
+  watchdog.refresh();
+  console.log(value);
+};
 try {
   for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break;}catch{}await new Promise(r=>setTimeout(r,250));}
   await mkdir('artifacts/store-characters',{recursive:true});
