@@ -58,6 +58,8 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
     result: LegendsResult; passed: boolean; saveStatus: SaveStatus | null; newBest?: boolean; receiverProgress?: { id: string; wins: number }[];
   } | null>(null);
   const [fieldFailed, setFieldFailed] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const leaveDialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLIFrameElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const gotResult = useRef(false);
@@ -117,6 +119,18 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
     if (persisted && played.scenario.id >= 0) setChapter(Math.min(7, Math.floor(saveRef.current.complete / 10)));
   }
 
+  function requestLeave() {
+    if (pendingResult.current || (!fieldFailed && !outcome)) setConfirmLeave(true);
+    else setAttempt(null);
+  }
+
+  useEffect(() => {
+    if (!confirmLeave) return;
+    const modal = leaveDialog.current;
+    modal?.showModal();
+    return () => modal?.close();
+  }, [confirmLeave]);
+
   function retryResultSave() {
     const result = pendingResult.current;
     if (!attempt || !result) return;
@@ -131,9 +145,10 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
     function finish(event: MessageEvent) {
       if (event.origin !== location.origin || event.source !== field.current?.contentWindow ||
           event.data?.token !== token) return;
-      if (event.data.type === 'bk-legends-field-failed') { setFieldFailed(true); return; }
+      if (event.data.type === 'bk-legends-field-failed') { setConfirmLeave(false); setFieldFailed(true); return; }
       if (event.data.type !== 'bk-legends-result' || gotResult.current || !isLegendsResult(event.data.result)) return;
       gotResult.current = true;
+      setConfirmLeave(false);
       const result: LegendsResult = event.data.result;
       settleResult(activeAttempt, result);
     }
@@ -159,6 +174,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
       pendingResult.current = null;
       setNotice('');
       setFieldFailed(false);
+      setConfirmLeave(false);
       setOutcome(null);
       setAttempt({ token, scenario, lineup: [...state.lineup], ghostTargetMs: state.ghostBest?.elapsedMs });
     } catch {
@@ -465,11 +481,11 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
       </section>}
     </>}
     <p className="bkl-save-note">BK Legends progress and campaign coins are saved on this device.</p>
-    {attempt && <dialog ref={dialog} className="bkl-field" aria-label={attempt.scenario.title} onCancel={event => { event.preventDefault(); setAttempt(null); }}>
+    {attempt && <dialog ref={dialog} className="bkl-field" aria-label={attempt.scenario.title} onCancel={event => { event.preventDefault(); requestLeave(); }}>
       <header><span><strong>{attempt.scenario.title}</strong><small>{ghostAttempt && save.ghostBest && !outcome
         ? `Best to beat · ${driveTime(save.ghostBest.elapsedMs)} · ${save.ghostBest.plays} plays`
         : goalText(attempt.scenario)}</small></span>
-        <button aria-label="Leave challenge" onClick={() => setAttempt(null)}><X aria-hidden="true"/></button></header>
+        <button aria-label="Leave challenge" onClick={requestLeave}><X aria-hidden="true"/></button></header>
       {outcome ? <div className="bkl-field-result"><h2>{outcome.passed ? 'Challenge cleared' : 'Objective incomplete'}</h2>
         <p>Final score · BK Legends {outcome.result.homeScore}–{outcome.result.awayScore} {opponentName(attempt.scenario)}</p>
         <dl className="bkl-field-stats" aria-label="Challenge stats">
@@ -504,10 +520,17 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
         })}
         {notice && <p className="bkl-notice" role="status">{notice}</p>}
         {outcome.saveStatus === 'unavailable' && <button className="bkl-gold" onClick={retryResultSave}>Retry saving result</button>}
-        {(ghostAttempt || !outcome.passed) && <button onClick={() => launch(attempt.scenario)}>{ghostAttempt && outcome.passed ? 'Play again' : 'Try again'}</button>}
-        <button className="bkl-gold" onClick={() => setAttempt(null)}>Back to BK Legends</button>
+        {(ghostAttempt || !outcome.passed) && outcome.saveStatus !== 'unavailable' && <button onClick={() => launch(attempt.scenario)}>{ghostAttempt && outcome.passed ? 'Play again' : 'Try again'}</button>}
+        <button className="bkl-gold" onClick={requestLeave}>Back to BK Legends</button>
       </div> : fieldFailed ? <div className="bkl-field-result"><h2>The field couldn’t load</h2><button className="bkl-gold" onClick={() => launch(attempt.scenario)}>Try again</button></div>
-        : <iframe key={attempt.token} ref={field} title="BK Legends 3D football field" src={fieldUrl(attempt)} allow="fullscreen; autoplay"/>}
+        : <iframe key={attempt.token} ref={field} inert={confirmLeave} title="BK Legends 3D football field" src={fieldUrl(attempt)} allow="fullscreen; autoplay"/>}
+      {confirmLeave && <dialog className="bkl-leave" ref={leaveDialog} aria-labelledby="bkl-leave-title" aria-describedby="bkl-leave-description"
+        onCancel={event => { event.preventDefault(); event.stopPropagation(); setConfirmLeave(false); }}>
+        <h2 id="bkl-leave-title">{outcome ? 'Leave without saving?' : 'Leave this challenge?'}</h2>
+        <p id="bkl-leave-description">{outcome ? 'Leaving will discard this unsaved result and its reward.' : 'Leaving ends this attempt. You can restart the challenge from the beginning.'}</p>
+        <button type="button" className="bkl-gold" autoFocus onClick={() => setConfirmLeave(false)}>{outcome ? 'Keep result' : 'Keep playing'}</button>
+        <button type="button" onClick={() => { setConfirmLeave(false); setAttempt(null); }}>{outcome ? 'Leave without saving' : 'Leave challenge'}</button>
+      </dialog>}
     </dialog>}
   </div>;
 }

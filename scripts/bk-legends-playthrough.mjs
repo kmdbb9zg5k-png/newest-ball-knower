@@ -441,6 +441,11 @@ try {
       const starters = save.lineup.slice(0, 11).map(playerId => ({ playerId, overall: playerOverall(save, playerId) }));
       assert.deepEqual(actual, { score, awayScore, clock, ball, timeouts, starters }, title);
       await legends.getByRole('button', { name: 'Leave challenge', exact: true }).click();
+      const leave = page.getByRole('dialog', { name: 'Leave this challenge?' });
+      await leave.getByRole('button', { name: 'Keep playing' }).click();
+      assert.equal(await field.locator('#score').textContent(), String(score));
+      await legends.getByRole('button', { name: 'Leave challenge', exact: true }).click();
+      await leave.getByRole('button', { name: 'Leave challenge', exact: true }).click();
       const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), saveKey);
       assert.equal(saved.complete, challenge - 1);
       assert.equal(saved.coins, save.coins);
