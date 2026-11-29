@@ -30,6 +30,8 @@ import { SOLO_TEAM_THEMES, soloTeamLogoUrl } from './soloUniverse';
 import { LeagueMember, Player, TeamRatings } from './types';
 import { ensureFranchiseDraftYear, FranchiseDraftPick, ownedFranchiseDraftRounds } from './franchiseDraftPicks';
 import { FranchiseInteractionCenter } from './FranchiseInteractionCenter';
+import { FranchiseCoachingPanel } from './FranchiseCoachingPanel';
+import { hireFranchiseCoach } from './franchiseCoaching';
 import { GmEventAlerts, type GmImportantEvent } from './GmEventAlerts';
 import {
   createFranchiseInteractions,
@@ -523,6 +525,13 @@ export const FranchiseSeason: React.FC<Props> = ({
     setMessage(`${prospect.name} is the pick. CPU teams simulated forward to your next selection.`);
   };
 
+  const hireCoach = (id: string) => {
+    if (simulationLock.current || isSimulating || stage !== 'regular' || weeks.length >= 17 || myPlayerId) return;
+    setInteractionState(current => {
+      const coaching = hireFranchiseCoach(current.coaching, id, year, weeks.length + 1);
+      return coaching ? { ...current, coaching } : current;
+    });
+  };
   const respondToScenario = (choiceId: string) => {
     setInteractionState(current => respondToFranchiseScenario(current, choiceId, activeRoster));
   };
@@ -602,6 +611,7 @@ export const FranchiseSeason: React.FC<Props> = ({
           {decisionMode && ((stage === 'regular' && weeks.length < 17) || (stage === 'playoffs' && round)) && (
             <SoloCareerDecision key={careerKey} mode={decisionMode} timing={{ season: year, week: weeks.length + 1 }} />
           )}
+          {!myPlayerId && !livingCareer && (stage === 'regular' || stage === 'playoffs' || stage === 'finished') && <FranchiseCoachingPanel value={interactionState.coaching} year={year} week={stage === 'regular' ? weeks.length + 1 : 18} disabled={isSimulating || stage !== 'regular'} onHire={hireCoach} />}
           {stage === 'regular' || stage === 'playoffs' ? <FranchiseInteractionCenter state={interactionState} roster={activeRoster} onRespond={respondToScenario} onUpgrade={applyUpgrade} onReadAll={readAllNotifications} fullScreenDecisions={gmAlertsEnabled} /> : null}
 
         {stage === 'regular' ? (

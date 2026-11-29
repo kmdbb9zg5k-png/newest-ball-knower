@@ -16,6 +16,7 @@ import { buildSoloTeamRoster } from '../soloFranchiseEngine';
 import type { PlayerLine } from '../soloSeasonEngine';
 import { SOLO_TEAM_THEMES } from '../soloUniverse';
 import { calculateTeamRatings } from '../evaluation';
+import { advanceCoaching, cleanCoaching, coachRatings, hireFranchiseCoach } from '../franchiseCoaching';
 
 let roster = buildSoloTeamRoster(SOLO_TEAM_THEMES[0].abbr);
 let state = createFranchiseInteractions(roster, 1);
@@ -115,6 +116,29 @@ assert.equal(syncFranchiseInteractions(secondOpenWeek, roster.filter(p => p.id !
 assert.equal(ratingsWithFranchiseMorale(baseRatings, secondOpenWeek, roster).overall, ratingsWithFranchiseMorale(baseRatings, {...secondOpenWeek, tradeRequests: {}}, roster).overall - 1);
 const reconciliation = { ...secondOpenWeek, relationships: { ...secondOpenWeek.relationships, [grievancePlayer.id]: { ...secondOpenWeek.relationships![grievancePlayer.id], trust: 56 } }, development: { ...secondOpenWeek.development, [grievancePlayer.id]: { ...secondOpenWeek.development[grievancePlayer.id], morale: 56 } } };
 assert.equal(resolveFranchiseWeek(reconciliation, roster, [], 7, [], true).state.tradeRequests?.[grievancePlayer.id], undefined);
+
+// Coaching changes are explicit, bounded and persistent.
+const firstCoach = hireFranchiseCoach(undefined, 'bennett', 2026, 3)!;
+assert.equal(firstCoach.active?.throughYear, 2029);
+assert.equal(hireFranchiseCoach(firstCoach, 'carter', 2026, 3), undefined);
+assert.equal(hireFranchiseCoach(firstCoach, 'bennett', 2026, 4), undefined);
+assert.equal(hireFranchiseCoach(firstCoach, 'missing', 2026, 4), undefined);
+assert.equal(hireFranchiseCoach(firstCoach, 'carter', 2026, 18), undefined);
+const coached = { ...createFranchiseInteractions(roster, 3, undefined, false), coaching: firstCoach };
+const coachWin = resolveFranchiseWeek(coached, roster, [], 3, [], true).state;
+assert.equal(coachWin.coaching?.active?.wins, 1);
+assert.equal(resolveFranchiseWeek(coachWin, roster, [], 3, [], true).state.coaching?.active?.wins, 1);
+const secondCoach = hireFranchiseCoach(coachWin.coaching, 'carter', 2026, 4)!;
+assert.equal(secondCoach.history[0].wins, 1);
+assert.equal(secondCoach.history[0].reason, 'replaced');
+assert.equal(cleanCoaching(JSON.parse(JSON.stringify(secondCoach))).active?.id, 'carter');
+assert.equal(advanceCoaching(secondCoach, 2029).active, undefined);
+assert.equal(advanceCoaching(secondCoach, 2029).history.at(-1)?.reason, 'expired');
+const neutralRatings = { ...baseRatings, offense: 80, defense: 80 };
+assert.equal(coachRatings(neutralRatings, firstCoach).offense, 82);
+assert.equal(coachRatings(neutralRatings, firstCoach).defense, 79);
+assert.equal(advanceFranchiseInteractionSeason(coachWin, roster, 2027).coaching?.active?.id, 'bennett');
+assert.equal(syncFranchiseInteractions(grievanceBase, roster).coaching, undefined);
 
 const seasonUi = readFileSync(new URL('../FranchiseSeason.tsx', import.meta.url), 'utf8');
 const capUi = readFileSync(new URL('../SoloMode.tsx', import.meta.url), 'utf8');
