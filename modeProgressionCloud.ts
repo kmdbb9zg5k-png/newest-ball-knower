@@ -10,18 +10,24 @@ export type VerifiedOwnerStepResult={ok:boolean;verified:boolean;reason?:string;
 const predictionMutationChain=createPicksMutationQueue();
 const queuePredictionMutation=predictionMutationChain.run;
 
-async function accessToken(){
+async function accessToken(expectedAccount?:string){
   if(!supabase)throw new Error('Online services are unavailable.');
-  await ensureOnlineSession();const session=await supabase.auth.getSession();const token=session.data.session?.access_token;if(!token)throw new Error('Online session expired.');return token;
+  await ensureOnlineSession();
+  const {data:{session}}=await supabase.auth.getSession();
+  if(expectedAccount && session?.user.id!==expectedAccount)throw new DOMException('The active account changed.','AbortError');
+  if(!session?.access_token)throw new Error('Online session expired.');
+  return session.access_token;
 }
 
-async function request(path:string,init:RequestInit={},beforeSend?:AbortSignal){
-  const token=beforeSend?await withPicksDeadline(()=>accessToken(),20_000,beforeSend):await accessToken();if(init.signal?.aborted||beforeSend?.aborted)throw new DOMException('Request cancelled','AbortError');const response=await fetch(path,{...init,headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`,...(init.headers||{})},cache:'no-store'});
+async function request(path:string,init:RequestInit={},beforeSend?:AbortSignal,expectedAccount?:string){
+  const token=beforeSend?await withPicksDeadline(()=>accessToken(expectedAccount),20_000,beforeSend):await accessToken(expectedAccount);
+  if(init.signal?.aborted||beforeSend?.aborted)throw new DOMException('Request cancelled','AbortError');
+  const response=await fetch(path,{...init,headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`,...(init.headers||{})},cache:'no-store'});
   const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data?.error||`Request failed (${response.status})`);return data;
 }
 
-export async function advanceVerifiedOwnerStep(expected:VerifiedOwnerExpected,ownerState:unknown,ownerOutcomes:{won:unknown;lost:unknown},gmId?:string,coachId?:string):Promise<VerifiedOwnerStepResult>{
-  return request('/api/mode-progression',{method:'POST',body:JSON.stringify({action:'owner_step',expected,ownerState,ownerOutcomes,gmId:gmId||null,coachId:coachId||null})}) as Promise<VerifiedOwnerStepResult>;
+export async function advanceVerifiedOwnerStep(expected:VerifiedOwnerExpected,ownerState:unknown,ownerOutcomes:{won:unknown;lost:unknown},gmId?:string,coachId?:string,expectedAccount?:string):Promise<VerifiedOwnerStepResult>{
+  return request('/api/mode-progression',{method:'POST',body:JSON.stringify({action:'owner_step',expected,ownerState,ownerOutcomes,gmId:gmId||null,coachId:coachId||null})},undefined,expectedAccount) as Promise<VerifiedOwnerStepResult>;
 }
 
 export async function claimPendingVerifiedModeMilestones(){

@@ -203,6 +203,7 @@ jobs:
           node scripts/franchise-moment-interruption-check.mjs
           node scripts/franchise-moment-hydration-browser.mjs
           node scripts/fantasy-hydration-browser.mjs
+          node scripts/owner-decision-race-browser.mjs
       - name: Upload cloud refresh regression screenshots
         if: always()
         uses: actions/upload-artifact@v4
