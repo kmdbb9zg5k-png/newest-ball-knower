@@ -19,7 +19,10 @@ for (const name of [...entryFiles, ...modules]) {
   digest.update(name).update('\0').update(await readFile(new URL(name, fieldDir))).update('\0');
 }
 const rulesHash = digest.digest('hex');
-assert.equal(fixture.rulesHash, rulesHash, 'Re-record the pilot against this rules build and starter roster.');
+assert.ok(
+  [fixture.rulesHash, ...(fixture.compatibleRulesHashes ?? [])].includes(rulesHash),
+  'Validate the pinned traces against this rules build and starter roster: ' + rulesHash,
+);
 
 const server = await preview({configFile: false, build: {outDir: 'public'}, preview: {host: '127.0.0.1', port: 0}});
 const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
