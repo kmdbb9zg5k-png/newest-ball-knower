@@ -1,0 +1,19 @@
+import React, { useState } from 'react';
+import { COACH_CANDIDATES, advanceCoaching, coachCandidate, type CoachingState } from './franchiseCoaching';
+
+export function FranchiseCoachingPanel({ value, year, week, disabled, onHire }: { value?: CoachingState; year: number; week: number; disabled: boolean; onHire: (id: string) => void }) {
+  const [selected, setSelected] = useState('');
+  const state = advanceCoaching(value, year);
+  const active = state.active && coachCandidate(state.active.id);
+  const candidate = coachCandidate(selected);
+  const locked = disabled || week > 17 || (state.lastHire?.year === year && state.lastHire.week >= week);
+  const delta = (n: number) => n > 0 ? '+' + n : String(n);
+  return <details className="mb-4 rounded-2xl border border-white/15 bg-[#10151d] p-4" aria-label="Coaching carousel">
+    <summary className="cursor-pointer list-none"><span className="text-xs font-black uppercase tracking-wider text-amber-200">Coaching carousel</span><strong className="mt-1 block">{active?.name ?? 'Incumbent staff'} · {active?.scheme ?? 'Standard scheme'}</strong><span className="text-xs text-zinc-300">{state.active ? 'Tenure: ' + state.active.wins + '–' + state.active.losses + ' · Contract through ' + state.active.throughYear : 'Interview a fictional head coach to change your scheme.'}</span></summary>
+    <p className="mt-3 text-xs leading-5 text-zinc-300">Scheme bonuses affect simulated games. Coaching salary is fictional contract information, separate from the player salary cap. One hiring decision per regular-season week.</p>
+    <div className="mt-3 grid gap-2 sm:grid-cols-3">{COACH_CANDIDATES.map(coach => <button key={coach.id} type="button" disabled={locked || active?.id === coach.id} aria-pressed={selected === coach.id} onClick={() => setSelected(coach.id)} className="rounded-xl border border-white/20 bg-black/30 p-3 text-left disabled:opacity-50 aria-pressed:border-amber-300"><strong className="block text-sm">{coach.name}</strong><span className="block text-xs text-amber-200">{coach.scheme}</span><span className="mt-1 block text-xs">Offense {delta(coach.offense)} · Defense {delta(coach.defense)}</span><span className="block text-xs text-zinc-300">${coach.salaryM}M/year · {coach.years} years</span><span className="mt-2 block text-xs font-bold">{active?.id === coach.id ? 'Current coach' : 'Interview'}</span></button>)}</div>
+    {candidate && candidate.id !== active?.id && <div className="mt-3 rounded-xl border border-amber-300/30 p-3"><strong>{candidate.name} · Interview</strong><p className="mt-2 text-xs text-zinc-300">Scouting profile: development {candidate.development}/99 · leadership {candidate.leadership}/99 (informational). Scheme: offense {delta(candidate.offense)}, defense {delta(candidate.defense)}. Hiring {active ? 'replaces ' + active.name + ' and records the previous tenure' : 'replaces the incumbent staff'}.</p><button type="button" disabled={locked} onClick={() => { onHire(candidate.id); setSelected(''); }} className="mt-3 min-h-11 rounded-lg bg-amber-300 px-4 text-sm font-black text-black disabled:opacity-50">Confirm hiring</button><button type="button" onClick={() => setSelected('')} className="ml-2 min-h-11 px-2 text-xs">Cancel</button></div>}
+    {locked && <p className="mt-2 text-xs text-zinc-400">Hiring is unavailable during simulation, outside the regular season, or after this week's hiring decision.</p>}
+    {state.history.length > 0 && <div className="mt-3"><h4 className="text-xs font-bold">Previous coaches</h4>{state.history.slice().reverse().map(entry => <p key={entry.id + ':' + entry.hiredYear + ':' + entry.hiredWeek} className="mt-1 text-xs text-zinc-300">{coachCandidate(entry.id)?.name} · {entry.wins}–{entry.losses} · {entry.endedYear}, Week {entry.endedWeek} · {entry.reason}</p>)}</div>}
+  </details>;
+}
