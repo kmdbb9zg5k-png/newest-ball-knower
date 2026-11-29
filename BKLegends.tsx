@@ -3,16 +3,20 @@ import { ArrowLeft, ArrowRight, Check, ChevronDown, Coins, Dumbbell, Gift, Lock,
 import {
   BOSS_REWARD_BONUS, CAMP_BOSS, CAMP_BOSS_REWARDS, CAMP_BOSS_UNLOCK, CAMPAIGN, CARD_BY_ID, CHAPTERS, FIRST_CLEAR_COINS,
   GHOST_SCENARIO, GHOST_TRAIT_BONUS, GHOST_TRAIT_WINS, GHOST_TRAIT_YARDS,
-  PASSING_CHEMISTRY_BONUS, PACK_POSITIONS, PACK_TIERS, PACK_TIER_IDS, POSITIONS, PREMIUM_PRICE, TRAINING,
+  PASSING_CHEMISTRY_BONUS, PACK_POSITIONS, PACK_TIERS, PACK_TIER_IDS, POSITIONS, PREMIUM_PRICE, TRAINING, RUSH_SESSION_ID, WORKHORSE_YARDS, WORKHORSE_BONUS,
   boostPack, buyPack, chapterChoices, claimBossReward, claimChapter, claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, exchangeCost, ghostTraitWins,
   gameSquad, goalText, initialLegends, isLegendsResult, linkedReceivers, loadLegends, openStarter, opponentName, packOptionCount, packTier, playerOverall, recordClear,
-  revealPack, squadOverall, swapIncompletePack, trainCard, trainingOffer, type LegendsResult, type LegendsState, type PackTier, type Position, type Scenario,
+  revealPack, squadOverall, swapIncompletePack, trainCard, trainingOffer, workhorseProgress, type LegendsResult, type LegendsState, type PackTier, type Position, type Scenario,
 } from './bkLegends';
 import './bkLegends.css';
 
 const format = new Intl.NumberFormat('en-US');
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const driveTime = (ms: number) => (ms / 1000).toFixed(3) + 's';
+function workhorseStatus(state: LegendsState, id: string) {
+  const yards = workhorseProgress(state, id);
+  return yards === WORKHORSE_YARDS ? `+${WORKHORSE_BONUS} break tackle, up to 97` : `${yards}/${WORKHORSE_YARDS} team rushing yards · best Rushing Session win`;
+}
 function chemistrySummary(state: LegendsState) {
   const names = linkedReceivers(state).map(id => CARD_BY_ID.get(id)!.name);
   return names.length ? names.join(', ') : 'No linked receivers';
@@ -363,6 +367,9 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
           <p>Starting QB · {startingQB?.name} · {startingQB?.team}</p>
           <p>Linked receivers · {chemistrySummary(save)}</p>
         </section>}
+        {owned && selectedStarter.position === 'HB' && <p className="bkl-ghost-trait">
+          <strong>Workhorse</strong> · {workhorseStatus(save, currentCard)}
+        </p>}
         {owned && selectedStarter.position === 'WR' && <p className="bkl-ghost-trait">
           <strong>Clutch Receiver</strong> · {receiverWins === GHOST_TRAIT_WINS
             ? `+${GHOST_TRAIT_BONUS} catching in BK Legends, up to 97`
@@ -482,7 +489,9 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
           <h1>Training Ground</h1>
         </header>
         <p>Win a drill to earn 100 Training Points. Spend them in My Squad to upgrade a starter.</p>
-        <div className="bkl-drills">{TRAINING.map(drill => <div key={drill.id}><div><h2>{drill.title}</h2><p>{goalText(drill)}</p></div><button onClick={() => launch(drill)}>Play drill</button></div>)}</div>
+        <div className="bkl-drills">{TRAINING.map(drill => <div key={drill.id}><div><h2>{drill.title}</h2><p>{goalText(drill)}</p>
+          {drill.id === RUSH_SESSION_ID && <p>Win with {WORKHORSE_YARDS} team rushing yards in one game to unlock Workhorse (+{WORKHORSE_BONUS} break tackle) for your starting HB.</p>}
+        </div><button onClick={() => launch(drill)}>Play drill</button></div>)}</div>
       </section>}
       {section === 'Exchange' && <section className="bkl-panel bkl-art-panel">
         <header className="bkl-tab-art bkl-exchange-art">
@@ -520,6 +529,9 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
           <div><dt>Rushing yards</dt><dd>{outcome.result.rushYards}{attempt.scenario.goal === 'rush' ? ` / ${attempt.scenario.target}` : ''}</dd></div>
           <div><dt>{attempt.scenario.goal === 'shutout' ? 'Points allowed' : 'Plays'}</dt><dd>{attempt.scenario.goal === 'shutout' ? outcome.result.awayScore - attempt.scenario.awayScore : outcome.result.plays}</dd></div>
         </dl>
+        {attempt.scenario.id === RUSH_SESSION_ID && outcome.saveStatus === 'saved' && <p>
+          {CARD_BY_ID.get(attempt.lineup[POSITIONS.indexOf('HB')])?.name} · Workhorse · {workhorseStatus(save, attempt.lineup[POSITIONS.indexOf('HB')])}
+        </p>}
         {ghostAttempt && <>
           {outcome.result.ghost && <p>{outcome.newBest ? 'New personal best' : 'Drive time'} · {driveTime(outcome.result.ghost.drive.elapsedMs)}
             {attempt.ghostTargetMs !== undefined && ` · Target ${driveTime(attempt.ghostTargetMs)}`}</p>}
