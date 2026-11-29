@@ -16,7 +16,7 @@ type Props = {
   onFinish: () => void;
 };
 
-export function FranchiseRookieDraft({ year, pick, available, selected, ownedPicks, cpuPicks, onSelect, onFinish }: Props) {
+export function FranchiseRookieDraftBoard({ year, pick, available, selected, ownedPicks, cpuPicks, onSelect, onFinish }: Props) {
   const [position, setPosition] = useState('');
   const [limit, setLimit] = useState(PAGE_SIZE);
   const positions = [...new Set(available.map(prospect => prospect.position))].sort();

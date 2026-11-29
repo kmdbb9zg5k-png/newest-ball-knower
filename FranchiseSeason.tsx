@@ -29,7 +29,7 @@ import { TeamTheme } from './teamTheme';
 import { SOLO_TEAM_THEMES, soloTeamLogoUrl } from './soloUniverse';
 import { LeagueMember, Player, TeamRatings } from './types';
 import { ensureFranchiseDraftYear, FranchiseDraftPick } from './franchiseDraftPicks';
-import { FranchiseRookieDraft } from './FranchiseRookieDraft';
+import { FranchiseRookieDraftBoard } from './FranchiseRookieDraftBoard';
 import {
   buildFranchiseRookieClass,
   buildFranchiseRookieDraftOrder,
@@ -721,7 +721,7 @@ export const FranchiseSeason: React.FC<Props> = ({
           </div>
         ) : null}
 
-        {stage === 'draft' ? <>{gmAlertsEnabled && <GmArtwork scene="draft" />}{decisionMode === 'fantasy' && <SectionArtwork kind="draftNight" compact eyebrow="Offseason rookie draft" />}{draftBoard?.currentPick && <FranchiseRookieDraft
+        {stage === 'draft' ? <>{gmAlertsEnabled && <GmArtwork scene="draft" />}{decisionMode === 'fantasy' && <SectionArtwork kind="draftNight" compact eyebrow="Offseason rookie draft" />}{draftBoard?.currentPick && <FranchiseRookieDraftBoard
           key={draftBoard.currentPick.overall}
           year={year + 1}
           pick={draftBoard.currentPick}
