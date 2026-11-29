@@ -13,7 +13,7 @@ const watchEffectStart=effectAt(hub,'void loadUserState<string[]>');
 const watchEffect=hub.slice(watchEffectStart,hub.indexOf('}, []);',watchEffectStart)+7);
 const draftEffectStart=effectAt(draft,'void loadMyCloudDraftPreferences');
 const draftEffects=draft.slice(draftEffectStart,draft.indexOf('  useEffect(()=>{\n    const timer=window.setInterval',draftEffectStart));
-const source=`import React,{useState,useRef,useEffect}from'react';import{createRoot}from'react-dom/client';
+const source=`import {normalizeFantasyWatchlist} from './fantasyWatchlist';import React,{useState,useRef,useEffect}from'react';import{createRoot}from'react-dom/client';
 const w=window as any;w.reads=[];w.saves=[];
 const loadUserState=(key:string)=>new Promise((resolve,reject)=>w.reads.push({key,resolve,reject}));
 const saveUserState=async(key:string,value:any)=>{w.saves.push({key,value});};
@@ -39,9 +39,12 @@ const server=createServer((req,res)=>{if(req.url==='/fixture.js'){res.setHeader(
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH,headless:true,args:['--no-sandbox']});
 try{
- const page=await browser.newPage({viewport:{width:390,height:844}});const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(`http://127.0.0.1:${server.address().port}`);await page.waitForFunction(()=>window.reads.length===2);
+ const page=await browser.newPage({viewport:{width:390,height:844}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(()=>localStorage.setItem('bk-fantasy-watchlist-v1',JSON.stringify({bad:'old save'})));
+ await page.goto(`http://127.0.0.1:${server.address().port}`);await page.waitForFunction(()=>window.reads.length===2);
+ assert.deepEqual(JSON.parse(await page.locator('#watch').textContent()),[],'Malformed local preference must open as an empty watchlist');
  await page.getByText('Toggle local watch',{exact:true}).click();await page.getByText('Toggle local queue',{exact:true}).click();await page.getByText('Favorite',{exact:true}).click();
- await page.evaluate(()=>{window.reads.find(r=>r.key==='fantasy_watchlist').resolve(['remote']);window.reads.find(r=>r.key==='A').resolve({queue:['remote'],favorites:['remote-fav'],doNotDraft:[],preRankings:[]});});
+ await page.evaluate(()=>{window.reads.find(r=>r.key==='fantasy_watchlist').resolve(['remote','remote',null,'  ',42]);window.reads.find(r=>r.key==='A').resolve({queue:['remote'],favorites:['remote-fav'],doNotDraft:[],preRankings:[]});});
  await page.waitForTimeout(500);
  assert.deepEqual(JSON.parse(await page.locator('#watch').textContent()),['remote','local'],'Late watchlist read must preserve a local toggle and remote entries');
  assert.deepEqual(JSON.parse(await page.locator('#prefs').textContent()),{queue:['remote','local'],favorites:['remote-fav','fav'],doNotDraft:[],preRankings:[]},'Late draft preferences must replay local queue/favorite edits');
