@@ -194,6 +194,7 @@ jobs:
         run: node --import tsx scripts/my-player-cloud-refresh-browser.mjs
       - name: Verify app interruption guards and recovery
         run: |
+          node --import tsx scripts/browser-persistence-check.ts
           node --import tsx scripts/app-interruption-check.ts
           node --import tsx scripts/invite-navigation-check.ts
           node --import tsx scripts/home-session-boundary-check.ts
