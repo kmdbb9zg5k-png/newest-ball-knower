@@ -129,10 +129,10 @@
 .bkl-pack-reveal p{font-size:.78rem}
 .bkl-pack-player-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:min(100%,520px);justify-self:center}
 .bkl-pack-player-grid .bkl-depth-portrait{border:1px solid #c79d51;border-radius:8px}
-.bkl-pack-choice{display:grid;align-content:start;gap:5px;min-width:0}
+.bkl-pack-choice{display:flex;flex-direction:column;gap:5px;min-width:0}
 .bkl-pack-choice h3{font-size:.85rem;overflow-wrap:anywhere}
 .bkl-pack-choice strong{color:var(--bkl-gold)}
-.bkl-pack-choice button{padding-inline:3px}
+.bkl-pack-choice button{margin-top:auto;min-height:44px;padding-inline:3px}
 
 .bkl .bkl-campaign-art {
   background: linear-gradient(90deg,#07080bed,#07080b70 58%,#07080b08),url('/images/bk-legends-campaign.webp') right 32%/cover;
