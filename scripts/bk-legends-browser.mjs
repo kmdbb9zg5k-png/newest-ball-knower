@@ -31,6 +31,38 @@ try {
     await page.screenshot({ path: 'artifacts/bk-legends/campaign-' + width + '.png' });
     await page.getByRole('button', { name: 'My Squad', exact: true }).click();
     await page.getByRole('heading', { name: /^QB · / }).waitFor();
+    if (width === 320) {
+      await page.getByRole('button', { name: /^HB / }).click();
+      const workhorse = page.getByRole('region', { name: 'Workhorse' });
+      const shortcut = workhorse.getByRole('button', { name: 'Play Rushing Session' });
+      // Serve just the field shell so this check covers the host launch/result handoff.
+      const fieldPattern = '**/play-moment-3d-preview.html?bkLegends=*';
+      await page.route(fieldPattern, route => route.fulfill({ contentType: 'text/html', body: '<title>Drill</title>' }));
+      await shortcut.click();
+      const drill = page.getByRole('dialog', { name: 'Rushing Session' });
+      const field = await (await drill.locator('iframe').elementHandle()).contentFrame();
+      await field.waitForURL(fieldPattern);
+      await field.evaluate(() => {
+        const token = new URLSearchParams(location.search).get('bkLegends');
+        parent.postMessage({ type: 'bk-legends-result', token,
+          result: { homeScore: 24, awayScore: 21, passYards: 0, rushYards: 30, plays: 6 } }, location.origin);
+      });
+      await drill.getByRole('button', { name: 'Back to BK Legends' }).click();
+      await workhorse.getByText(/30\/40 team rushing yards/).waitFor();
+      await page.unroute(fieldPattern);
+      // The tap must respect another tab's completed milestone before its storage event arrives.
+      await page.evaluate(() => {
+        const key = Object.keys(localStorage).find(item => item.startsWith('bk-legends-v1:'));
+        const state = JSON.parse(localStorage.getItem(key));
+        const hb = Object.values(state.owned).find(card => card.rushDrillBest === 30);
+        hb.rushDrillBest = 40;
+        localStorage.setItem(key, JSON.stringify(state));
+      });
+      await shortcut.click();
+      await page.getByRole('status').filter({ hasText: 'Workhorse progress changed' }).waitFor();
+      assert.equal(await page.getByRole('dialog').count(), 0);
+      assert.equal(await shortcut.count(), 0);
+    }
     await page.getByRole('button', { name: 'Defense', exact: true }).click();
     await page.getByRole('heading', { name: /^LB3 · / }).waitFor();
     await page.getByRole('button', { name: 'Packs', exact: true }).click();
