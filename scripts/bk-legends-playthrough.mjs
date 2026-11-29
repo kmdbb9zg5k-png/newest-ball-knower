@@ -138,7 +138,7 @@ try {
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Campaign overflows at ' + width);
-    await capture('campaign-' + width);
+    if (!timeoutCheck) await capture('campaign-' + width);
   }
   await page.setViewportSize({ width: 844, height: 470 });
 
@@ -406,7 +406,6 @@ try {
     await field.locator('#unitDefenseTimeout').waitFor({ timeout: 60_000 });
     assert.equal(await field.locator('#unitDefenseTimeout').textContent(), 'TIMEOUT · 2');
     await verifyDefenseTimeout(field, id => field.locator('#' + id).click());
-    await page.getByRole('button', { name: 'Leave challenge' }).click();
   }
   if (lateStarts) {
     // Fixed expectations keep a broken scenario definition from rewriting the test's answer.
