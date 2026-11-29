@@ -36,7 +36,7 @@ try {
   });
   await page.addInitScript(() => {
     const damaged = location.search === '?damaged';
-    const save = damaged ? { championships: 2, achievements: {} } : {
+    const save = damaged ? { championships: 2 } : {
       runs: 1, championships: 1, regularWins: 17, regularLosses: 0, bestRecord: '17-0',
       playoffWins: 3, bestScore: 98, perfectSeasons: 1, achievements: ['Champion'],
     };
