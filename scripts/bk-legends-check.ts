@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   CAMP_BOSS, CAMP_BOSS_REWARDS, CAMPAIGN, CARD_BY_ID, CHAPTERS, FIRST_CLEAR_COINS, GHOST_SCENARIO, PACK_POSITIONS, POSITIONS, TRAINING, boostPack, buyPack, chapterChoices, claimBossReward, claimChapter,
-  claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, exchangeCost, gameSquad, initialLegends, isLegendsResult, openStarter,
+  claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, exchangeCost, gameSquad, initialLegends, isLegendsResult, linkedReceivers, openStarter,
   ghostTraitWins, loadLegends, packOptionCount, packTier, playerOverall, recordClear, revealPack, swapIncompletePack, trainCard, trainingCost, trainingOffer, type LegendsResult,
 } from '../bkLegends';
 import { finishLegendsGhost, readLegendsField, setLegendsStart } from '../public/play-moment-3d/legends-field.js';
@@ -45,6 +45,23 @@ for (const ambiguous of [
   assert.deepEqual(restore(ambiguous), ambiguous);
 }
 const starterSquad = gameSquad(state);
+assert.deepEqual(linkedReceivers(initialLegends()), []);
+assert.deepEqual(linkedReceivers(state), state.lineup.slice(7, 10));
+const chemistryQB = 'solo-abq-01', chemistryWR = 'solo-abq-08';
+const chemistryRoster = { ...state, owned: { ...state.owned,
+  [chemistryQB]: { copies: 1, level: 0, clears: 0 },
+  [chemistryWR]: { copies: 1, level: 0, clears: 0 },
+} };
+const unlinked = equip(chemistryRoster, 7, chemistryWR);
+const linked = equip(unlinked, 5, chemistryQB);
+assert.deepEqual(linkedReceivers(unlinked), state.lineup.slice(8, 10));
+assert.deepEqual(linkedReceivers(linked), [chemistryWR]);
+const beforeLink = gameSquad(unlinked).lineup[7], afterLink = gameSquad(linked).lineup[7];
+assert.equal(afterLink.attributes.receiving, beforeLink.attributes.receiving + 1);
+assert.equal(afterLink.overall, beforeLink.overall);
+assert.equal(linked.owned, chemistryRoster.owned);
+const highRated = { ...linked, owned: { ...linked.owned, [chemistryWR]: { copies: 1, level: 3, clears: 3 } } };
+assert.equal(gameSquad(highRated).lineup[7].attributes.receiving, 97);
 const bossResult = { homeScore: 23, awayScore: 21, passYards: 30, rushYards: 0, plays: 2 };
 assert.equal(recordClear(state, CAMP_BOSS, bossResult, state.lineup), state);
 const campDone = { ...state, complete: 10, coins: 10000 };

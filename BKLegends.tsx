@@ -3,9 +3,9 @@ import { ArrowLeft, ArrowRight, Check, ChevronDown, Coins, Dumbbell, Gift, Lock,
 import {
   BOSS_REWARD_BONUS, CAMP_BOSS, CAMP_BOSS_REWARDS, CAMP_BOSS_UNLOCK, CAMPAIGN, CARD_BY_ID, CHAPTERS, FIRST_CLEAR_COINS,
   GHOST_SCENARIO, GHOST_TRAIT_BONUS, GHOST_TRAIT_WINS, GHOST_TRAIT_YARDS,
-  PACK_POSITIONS, PACK_TIERS, PACK_TIER_IDS, POSITIONS, PREMIUM_PRICE, TRAINING,
+  PASSING_CHEMISTRY_BONUS, PACK_POSITIONS, PACK_TIERS, PACK_TIER_IDS, POSITIONS, PREMIUM_PRICE, TRAINING,
   boostPack, buyPack, chapterChoices, claimBossReward, claimChapter, claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, exchangeCost, ghostTraitWins,
-  gameSquad, goalText, initialLegends, isLegendsResult, loadLegends, openStarter, opponentName, packOptionCount, packTier, playerOverall, recordClear,
+  gameSquad, goalText, initialLegends, isLegendsResult, linkedReceivers, loadLegends, openStarter, opponentName, packOptionCount, packTier, playerOverall, recordClear,
   revealPack, squadOverall, swapIncompletePack, trainCard, trainingOffer, type LegendsResult, type LegendsState, type PackTier, type Position, type Scenario,
 } from './bkLegends';
 import './bkLegends.css';
@@ -13,6 +13,10 @@ import './bkLegends.css';
 const format = new Intl.NumberFormat('en-US');
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const driveTime = (ms: number) => (ms / 1000).toFixed(3) + 's';
+function chemistrySummary(state: LegendsState) {
+  const names = linkedReceivers(state).map(id => CARD_BY_ID.get(id)!.name);
+  return names.length ? names.join(', ') : 'No linked receivers';
+}
 const sections = ['Campaign', 'My Squad', 'Packs', 'Training', 'Exchange'] as const;
 const groups = ['Offense', 'Defense', 'Special teams'] as const;
 const starterPreview = openStarter(initialLegends());
@@ -200,6 +204,8 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
   const selectedStarter = CARD_BY_ID.get(depthChart.lineup[slot])!;
   const currentCard = save.lineup[slot];
   const owned = save.owned[currentCard];
+  const startingQB = CARD_BY_ID.get(save.lineup[POSITIONS.indexOf('QB')]);
+  const showChemistry = save.starterOpened && (selectedStarter.position === 'QB' || selectedStarter.position === 'WR');
   const receiverWins = ghostTraitWins(save, currentCard);
   const ghostAttempt = attempt?.scenario.id === GHOST_SCENARIO.id;
   const bossAttempt = attempt?.scenario.id === CAMP_BOSS.id;
@@ -348,9 +354,15 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
         )}</ul>
         <div className="bkl-depth-selected">
           <DepthPortrait id={selectedStarter.id}/>
-          <div><h2>{depthLabels[slot]} · {selectedStarter.name}</h2><p>{save.starterOpened ? 'Starter' : 'Projected starter'} · #{selectedStarter.number}</p></div>
+          <div><h2>{depthLabels[slot]} · {selectedStarter.name}</h2><p>{save.starterOpened ? 'Starter' : 'Projected starter'} · #{selectedStarter.number}{showChemistry && ' · ' + selectedStarter.team}</p></div>
           <strong>{playerOverall(depthChart, selectedStarter.id)} <small>OVR</small></strong>
         </div>
+        {showChemistry && <section className="bkl-ghost-trait" aria-label="Passing chemistry">
+          <h3>Passing chemistry</h3>
+          <p>Starting WRs from the QB’s team gain +{PASSING_CHEMISTRY_BONUS} catching, up to 97.</p>
+          <p>Starting QB · {startingQB?.name} · {startingQB?.team}</p>
+          <p>Linked receivers · {chemistrySummary(save)}</p>
+        </section>}
         {owned && selectedStarter.position === 'WR' && <p className="bkl-ghost-trait">
           <strong>Clutch Receiver</strong> · {receiverWins === GHOST_TRAIT_WINS
             ? `+${GHOST_TRAIT_BONUS} catching in BK Legends, up to 97`
@@ -380,7 +392,9 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
             const startingSlot = save.lineup.indexOf(id);
             return <div key={id} className="bkl-depth-reserve">
               <DepthPortrait id={id}/>
-              <div><strong>{card.name}</strong><p>{startingSlot >= 0 ? 'Starting at ' + depthLabels[startingSlot] : 'Backup'} · {playerOverall(save, id)} OVR</p></div>
+              <div><strong>{card.name}</strong><p>{startingSlot >= 0 ? 'Starting at ' + depthLabels[startingSlot] : 'Backup'} · {playerOverall(save, id)} OVR</p>
+                {showChemistry && <p>{card.team} · Links if started: {chemistrySummary(equip(save, slot, id))}</p>}
+              </div>
               <button type="button" onClick={() => change(state => equip(state, slot, id), 'Starting lineup updated.')}>Start</button>
             </div>;
           })}
