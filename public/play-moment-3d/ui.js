@@ -17,12 +17,18 @@ export function createBallTrackingHud(host){
  Object.assign(canvas.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none',zIndex:'1'});
  host.append(canvas);
  const ctx=canvas.getContext('2d');
+ let drawn=false;
  return {draw({telemetry,project,width,height,fade=0}){
   if(!ctx)return;
+  if(!telemetry||!Number.isFinite(telemetry.groundSpeed)){
+   if(drawn)ctx.clearRect(0,0,canvas.width,canvas.height);
+   drawn=false;
+   return;
+  }
   const w=Math.max(1,Math.round(width)),h=Math.max(1,Math.round(height));
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
   ctx.clearRect(0,0,w,h);
-  if(!telemetry||!Number.isFinite(telemetry.groundSpeed))return;
+  drawn=true;
   for(const zone of nearFootballHotZones(telemetry.position)){
    const p=project([zone.x,.08,zone.z]);
    const edge=project([zone.x+zone.radius,.08,zone.z]);
