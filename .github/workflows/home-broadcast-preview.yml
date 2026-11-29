@@ -21,6 +21,8 @@ jobs:
       - run: npm run build && npm run check:root-bundle
       - name: Verify recovery from a broken destination
         run: node scripts/screen-error-browser.mjs
+      - name: Verify Hall of Fame recovery
+        run: node scripts/hall-recovery-browser.mjs
       - name: Verify Home navigation, motion, headlines and narrow-screen layout
         run: node scripts/home-broadcast-browser-check.mjs
       - uses: actions/upload-artifact@v4
