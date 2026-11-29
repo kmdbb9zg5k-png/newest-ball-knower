@@ -29,5 +29,5 @@ jobs:
       - name: Check account isolation and first-clear settlement
         run: |
           psql -v ON_ERROR_STOP=1 -f scripts/bk-legends-account-fixture.sql
-          psql -1 -v ON_ERROR_STOP=1 -f supabase/migrations/20261129192800_legends_account_progression.sql
+          psql -1 -v ON_ERROR_STOP=1 -f supabase/migrations/20261129193452_legends_account_progression.sql
           psql -v ON_ERROR_STOP=1 -f scripts/bk-legends-account-check.sql
