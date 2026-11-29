@@ -79,6 +79,28 @@ const after = upgraded.roster.find(player => player.id === upgrade.playerId)!;
 assert.equal(after.ovr, before.ovr + 1, 'Spending an upgrade point must raise player OVR by one.');
 assert.equal(upgraded.state.development[upgrade.playerId].upgradePoints, upgrade.upgradePoints - 1);
 
+// A sustained, missed-promise grievance escalates into a trade demand.
+const grievancePlayer = roster.find(player => player.position === 'QB')!;
+const grievanceBase = createFranchiseInteractions(roster, 5, undefined, false);
+const grievance = { ...grievanceBase,
+  development: { ...grievanceBase.development, [grievancePlayer.id]: { ...grievanceBase.development[grievancePlayer.id], morale: 45 } },
+  relationships: { [grievancePlayer.id]: { playerId: grievancePlayer.id, trust: 35, meetings: 2, promisesKept: 0, promisesBroken: 1 } },
+};
+const demand = ensureFranchiseWeek(grievance, roster, 5);
+assert.equal(demand.pendingScenario?.kind, 'trade_demand');
+assert.equal(demand.pendingScenario?.playerId, grievancePlayer.id);
+const repaired = respondToFranchiseScenario(demand, 'honest', roster);
+assert.equal(repaired.relationships?.[grievancePlayer.id].trust, 45);
+assert.equal(repaired.development[grievancePlayer.id].morale, 51);
+const rejected = respondToFranchiseScenario(demand, 'dismiss', roster);
+assert.equal(rejected.relationships?.[grievancePlayer.id].trust, 27);
+assert.equal(rejected.development[grievancePlayer.id].morale, 37);
+assert.equal(rejected.decisions.at(-1)?.playerId, grievancePlayer.id);
+assert.equal(respondToFranchiseScenario(rejected, 'dismiss', roster), rejected);
+assert.notEqual(ensureFranchiseWeek(JSON.parse(JSON.stringify(rejected)), roster, 6).pendingScenario?.kind, 'trade_demand', 'Cooldown survives reload.');
+assert.notEqual(ensureFranchiseWeek(grievanceBase, roster, 5).pendingScenario?.kind, 'trade_demand', 'Healthy players do not demand trades.');
+assert.notEqual(ensureFranchiseWeek(grievance, roster, 5, grievancePlayer.id).pendingScenario?.kind, 'trade_demand', 'Focused career meetings are preserved.');
+
 const seasonUi = readFileSync(new URL('../FranchiseSeason.tsx', import.meta.url), 'utf8');
 const capUi = readFileSync(new URL('../SoloMode.tsx', import.meta.url), 'utf8');
 const interactionUi = readFileSync(new URL('../FranchiseInteractionCenter.tsx', import.meta.url), 'utf8');
