@@ -14,6 +14,16 @@ assert.equal(adaptiveDefenseIndex(priorRuns,{...scoutDrive,plays:8},'all-pro',4)
 assert.deepEqual(rememberOffense(priorRuns,'pass'),[...priorRuns.slice(1),'pass']);
 assert.equal(priorRuns.length,8);assert.equal(rememberOffense(priorRuns,'kick'),priorRuns);
 assert.equal(adaptiveDefenseIndex([],scoutDrive,'all-pro',4),4);
+const conceptHistory=(mode,playId,count)=>Array.from({length:count},()=>({mode,playId}));
+const mix=(playId)=>[...conceptHistory('pass',playId,4),...conceptHistory('run','zone',2)];
+assert.equal(adaptiveDefenseIndex(mix('verts'),scoutDrive,'pro',4),2);
+assert.equal(adaptiveDefenseIndex(mix('mesh'),scoutDrive,'pro',4),0);
+assert.equal(adaptiveDefenseIndex([...conceptHistory('run','stretch',4),...conceptHistory('pass','mesh',2)],scoutDrive,'pro',5),4);
+assert.equal(adaptiveDefenseIndex([...conceptHistory('pass','verts',3),{mode:'run',playId:'zone'}],scoutDrive,'all-pro',4),2);
+assert.equal(adaptiveDefenseIndex([...conceptHistory('pass','verts',3),{mode:'run',playId:'zone'}],scoutDrive,'pro',4),4);
+assert.equal(adaptiveDefenseIndex(mix('verts'),{...scoutDrive,plays:8},'all-pro',4),4);
+assert.deepEqual(rememberOffense([], 'pass','mesh'),[{mode:'pass',playId:'mesh'}]);
+assert.equal(rememberOffense(conceptHistory('run','zone',8),'pass','mesh').length,8);
 
 import {fullInitialDrive,fullSession,fullContinue,fullPossessionEnd,fullExpired,fullOffenseEnd,fullCpuPlay,fullKick,fullRecord} from '../public/play-moment-3d/five-minute.js';
 import {miniGameFromSearch,miniSnap,miniBetweenPlays,miniSpike} from '../public/play-moment-3d/mini-games.js';
