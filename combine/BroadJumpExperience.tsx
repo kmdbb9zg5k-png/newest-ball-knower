@@ -3,6 +3,7 @@ import {reportMiniChallenge} from '../public/mini-challenge-bridge.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { newJump, pressJump, stepJump, jumpMarker, formatJump, readJumps, saveJump, JUMP_ATTEMPTS, REP_SECONDS, POWER_SECONDS, LAND_GREEN_START, LAND_GREEN_END, isLandingGreen, landingProgress, inputReady, launchSeconds, landingFeedback } from './broad-jump.js';
 import './combine.css';
+import CombineLoading from './CombineLoading';
 import './broad-jump-premium.css';
 type Athlete = {id:string;name:string;position:string;speed:number;acceleration:number;seed:number};
 export default function BroadJumpExperience({players,context,onClose,onResult}:{players:Athlete[];context:string;onClose:()=>void;onResult?:(stats:Record<string,number>)=>void}) {
@@ -30,7 +31,7 @@ export default function BroadJumpExperience({players,context,onClose,onResult}:{
     let gone=false,raf=0,last=performance.now(),hud=0;
     import('./scene.js').then(async({createCombineScene})=>{
       if(gone||!host.current)return;
-      const loaded=await createCombineScene(host.current,run.current.athlete,()=>{if(gone)return;pause();setError('Graphics were interrupted. Retry to resume your session.');},'jump');
+      const loaded=await createCombineScene(host.current,run.current.athlete,()=>{if(gone)return;pause();setError('Graphics were interrupted. Retry to resume your session.');},'jump',{retry:sceneAttempt>0});
       if(gone){loaded.dispose();return;}scene.current=loaded;loaded.draw(run.current,0);setReady(true);last=performance.now();
       const frame=(now:number)=>{
         if(gone)return;raf=requestAnimationFrame(frame);const dt=Math.max(0,(now-last)/1000);last=now;
@@ -72,7 +73,7 @@ export default function BroadJumpExperience({players,context,onClose,onResult}:{
         <div className="jump-stat"><span>ATTEMPT</span><b className="combine-attempt">{Math.min(JUMP_ATTEMPTS,attempts.length+1)} / {JUMP_ATTEMPTS}</b></div>
         <div className="jump-stat jump-best"><span>PERSONAL BEST</span><b>{best?formatJump(best):'—'}</b></div>
       </section>
-      <div className="jump-athlete"><div className="jump-avatar" aria-hidden="true">{player.name.split(' ').map(n=>n[0]).slice(0,2).join('')}</div><div className="jump-player-info"><div><b>{player.name}</b><span className="jump-position">{player.position}</span></div><small>{phase==='idle'?'SELECT ATHLETE':'CURRENT ATHLETE'}</small></div>{phase==='idle'&&players.length>1&&<><button aria-label="Previous athlete" onClick={()=>reset(players[(players.indexOf(player)-1+players.length)%players.length],true)}>‹</button><button aria-label="Next athlete" onClick={()=>reset(players[(players.indexOf(player)+1)%players.length],true)}>›</button></>}</div>
+      <div className="jump-athlete"><div className="jump-avatar" aria-hidden="true">{player.name.split(' ').map(n=>n[0]).slice(0,2).join('')}</div><div className="jump-player-info"><div><b>{player.name}</b><span className="jump-position">{player.position}</span></div><small>{phase==='idle'&&players.length>1?'SELECT ATHLETE':'CURRENT ATHLETE'}</small></div>{phase==='idle'&&players.length>1&&<><button aria-label="Previous athlete" onClick={()=>reset(players[(players.indexOf(player)-1+players.length)%players.length],true)}>‹</button><button aria-label="Next athlete" onClick={()=>reset(players[(players.indexOf(player)+1)%players.length],true)}>›</button></>}</div>
       <div className="jump-controls">
         <div className="jump-meter" hidden={!powerPhase&&phase!=='aim'}><div className="jump-meter-heading"><b>{phase==='idle'?'BUILD YOUR POWER':phase==='power'?'POWER':phase==='aim'?'LAUNCH TIMING':'LANDING'}</b><span>{phase==='power'?`${Math.max(0,POWER_SECONDS-view.elapsed).toFixed(1)}s`:phase==='aim'?`${launchSeconds(view).toFixed(1)}s`:''}</span></div>
         <div className="jump-track" role="meter" aria-label={phase==='power'?'Jump power':'Jump timing'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(meter*100)}>{powerPhase?<div className="jump-fill" style={{width:`${meter*100}%`}}/>:<><div className="jump-zone" style={{left:phase==='aim'?'65%':`${LAND_GREEN_START*100}%`,width:phase==='aim'?'20%':`${(LAND_GREEN_END-LAND_GREEN_START)*100}%`}}/><i style={{left:`${meter*100}%`}}/></>}</div>
@@ -98,7 +99,7 @@ export default function BroadJumpExperience({players,context,onClose,onResult}:{
         </div>
       </div>
     </div>
-    {blocked&&<section className="combine-overlay" role="dialog" aria-modal="true" aria-label={error?'Combine unavailable':terminal?'Broad jump results':paused?'Broad jump paused':'Loading athlete'}><div ref={modal} className="combine-result">
+    {blocked && ready && !error && <section className="combine-overlay" role="dialog" aria-modal="true" aria-label={error?'Combine unavailable':terminal?'Broad jump results':paused?'Broad jump paused':'Loading athlete'}><div ref={modal} className="combine-result">
       <span className="combine-eyebrow">BK / BROAD JUMP</span>
       <h2>{error?'UNAVAILABLE':!ready?'PREPARING':paused?'PAUSED':view.distance?formatJump(view.distance):'NO JUMP'}</h2>
       {error?<><p role="alert">{error}</p><button onClick={()=>{pause();held.current.clear();setReady(false);setError('');setSceneAttempt(n=>n+1);}}>RETRY DRILL</button></>:!ready?<p>Loading your Combine athlete…</p>:paused?<p>Your attempt is held here.</p>:<>
@@ -108,5 +109,6 @@ export default function BroadJumpExperience({players,context,onClose,onResult}:{
       </>}
       <div className="combine-result-actions">{!error&&ready&&(paused?<button onClick={()=>{stopped.current=false;setPaused(false);}}>RESUME</button>:<button onClick={()=>reset(player,attempts.length>=JUMP_ATTEMPTS)}>{attempts.length<JUMP_ATTEMPTS?'NEXT ATTEMPT':'NEW SESSION'}</button>)}<button onClick={onClose}>BACK TO COMBINE</button></div>
     </div></section>}
-  </main>;
+ {(!ready || error) && <CombineLoading error={error} onBack={onClose} onRetry={()=>{pause();held.current.clear();setReady(false);setError('');setSceneAttempt(n=>n+1);}} />}
+ </main>;
 }
