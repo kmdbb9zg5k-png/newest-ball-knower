@@ -65,7 +65,7 @@ jobs:
           node scripts/check-football-pursuit.mjs
           node scripts/check-play-moment-replay.mjs
   presentation-fixtures:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # The shipped skinned athletes and three before/after viewport renders use
     # SwiftShader in CI; keep the full suite and allow its final artifact upload.
     timeout-minutes: 20
@@ -119,7 +119,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
   night-gameplay:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     strategy:
       fail-fast: false
@@ -161,7 +161,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
   gameplay-recordings:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     strategy:
       fail-fast: false

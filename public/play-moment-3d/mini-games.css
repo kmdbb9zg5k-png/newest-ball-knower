@@ -46,6 +46,8 @@
 #liveUnits button:focus-visible { outline:3px solid #efd786; outline-offset:3px; }
 #defenseBook { position:absolute; inset:76px max(18px,env(safe-area-inset-right)) 14px max(18px,env(safe-area-inset-left)); background:#0d1722f5; border:1px solid #ad9657; border-radius:16px; padding:16px; overflow:auto; pointer-events:auto; }
 .unit-book-heading { display:flex; justify-content:space-between; gap:14px; align-items:center; }.unit-book-heading h2{margin:4px 0 12px;font-size:22px;}
+.unit-book-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+#unitDefenseTimeout{white-space:nowrap}
 #defenseFormations{display:flex;gap:8px;overflow:auto;margin:6px 0 12px;}#defenseFormations button{flex:1;white-space:nowrap;}#defenseFormations button[aria-pressed=true]{background:#c6a84e;color:#0d1420;}
 #defenseCalls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}#defenseCalls button{display:flex;flex-direction:column;text-align:left;gap:7px;padding:10px;min-width:0;}#defenseCalls svg{width:100%;max-height:140px;}#defenseCalls strong{font-size:16px;}#defenseCalls span{font-size:10px;color:#c7d1dc;}
 #unitTop{position:absolute;top:78px;left:20%;right:20%;display:flex;align-items:center;justify-content:center;gap:10px;}#unitStatus{background:#0a1721dc;padding:8px 12px;border-radius:8px;font-size:12px;}

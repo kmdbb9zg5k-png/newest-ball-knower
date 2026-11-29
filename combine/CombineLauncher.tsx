@@ -1,6 +1,8 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useGameAthlete } from '../useGameAthlete';
 import { combineAthlete, readResults, RULESET } from './dash.js';
+import CombineLoading from './CombineLoading';
 
 const Combine = lazy(() => import('./CombineExperience'));
 export type CombinePlayer = { id: string; name: string; position: string; speed?: number; grade?: number; attributes?: { athleticism: number } };
@@ -12,7 +14,14 @@ export function FranchiseCombine({ prospects, roster, context, year }: { prospec
 export function CombineLauncher({ players, context, label = '40-Yard Dash', onResults }: { players: CombinePlayer[]; context: string; label?: string; onResults?: () => void }) {
   const [open, setOpen] = useState(false);
   return <><button type="button" onClick={() => setOpen(true)} className="rounded-xl border border-emerald-300/30 bg-emerald-950 px-4 py-3 text-sm font-bold text-emerald-100" disabled={!players.length}>{label} <span aria-hidden="true">↗</span></button>
-    {open && createPortal(<CombineModal close={() => { setOpen(false); onResults?.(); }}><Combine players={players.map(combineAthlete)} context={context} onClose={() => { setOpen(false); onResults?.(); }} /></CombineModal>, document.body)}</>;
+    {open && createPortal(<CombineModal close={() => { setOpen(false); onResults?.(); }}><ScoutCombine players={players} context={context} onClose={() => { setOpen(false); onResults?.(); }} /></CombineModal>, document.body)}</>;
+}
+function ScoutCombine({ players, context, onClose }: { players: CombinePlayer[]; context: string; onClose: () => void }) {
+  const { character, saved, loading } = useGameAthlete(true);
+  if (loading) return <p role="status">Loading your Locker character…</p>;
+  if (saved?.character && !character) return <><p role="alert">Could not load your Locker character.</p><button onClick={onClose}>Back to franchise</button></>;
+  const roster = players.map(player => ({ ...combineAthlete(player), practiceCharacterId: character?.id }));
+  return <Combine players={roster} context={context} onClose={onClose}/>;
 }
 class CombineError extends React.Component<{ children: React.ReactNode; close: () => void }, { failed: boolean }> {
   state = { failed: false };
@@ -22,5 +31,5 @@ class CombineError extends React.Component<{ children: React.ReactNode; close: (
 function CombineModal({ children, close }: { children: React.ReactNode; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { const previous = document.body.style.overflow; document.body.style.overflow = 'hidden'; dialog.current?.showModal(); return () => { document.body.style.overflow = previous; }; }, []);
-  return <dialog ref={dialog} aria-label="Combine 40-yard dash" onCancel={close} style={{position:'fixed',inset:0,width:'100vw',maxWidth:'none',height:'100dvh',maxHeight:'none',margin:0,padding:0,border:0,background:'#10171b'}}><CombineError close={close}><Suspense fallback={<div style={{padding:24,color:'white'}}>Preparing Combine… <button onClick={close}>Back</button></div>}>{children}</Suspense></CombineError></dialog>;
+  return <dialog ref={dialog} aria-label="Combine 40-yard dash" onCancel={close} style={{position:'fixed',inset:0,width:'100vw',maxWidth:'none',height:'100dvh',maxHeight:'none',margin:0,padding:0,border:0,background:'#10171b'}}><CombineError close={close}><Suspense fallback={<main style={{position:"fixed",inset:0}}><CombineLoading onBack={close} onRetry={()=>{}} /></main>}>{children}</Suspense></CombineError></dialog>;
 }

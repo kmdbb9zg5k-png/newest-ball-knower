@@ -13,6 +13,7 @@ export function rosterRatings(base, player) {
   const athletic = (a.athleticism - 84) * .45;
   return Object.freeze({ ...base, speed: clamp(player.speed ?? base.speed + athletic), acceleration: clamp(base.acceleration + athletic), agility: clamp(base.agility + athletic),
     awareness: a.footballIQ, throw: a.passing ?? base.throw, catch: a.receiving ?? base.catch,
+    ...(Number.isFinite(a.passProtection) && { passProtection: a.passProtection }),
     block: a.runBlocking ?? a.passBlocking ?? base.block, blockShed: a.passRush ?? base.blockShed,
     coverage: a.coverage ?? base.coverage, tackle: a.runDefense ?? base.tackle,
     breakTackle: a.rushing ?? base.breakTackle });

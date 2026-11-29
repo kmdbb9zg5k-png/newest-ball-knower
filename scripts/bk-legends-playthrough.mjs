@@ -2,18 +2,47 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
-import { CAMPAIGN } from '../bkLegends.ts';
+import {
+  CAMP_BOSS, CAMP_BOSS_REWARDS, CAMPAIGN, GHOST_SCENARIO, TRAINING, buyPack, claimPack, equip, initialLegends, openStarter,
+  playerOverall, recordClear, revealPack, trainCard,
+} from '../bkLegends.ts';
 
-const base = 'http://127.0.0.1:4335';
-const out = 'artifacts/bk-legends-playthrough';
+const port = process.env.BK_LEGENDS_PORT ?? '4335';
+const base = 'http://127.0.0.1:' + port;
+const lateStarts = process.env.BK_LEGENDS_LATE_STARTS === '1';
+const ghostDrive = process.env.BK_LEGENDS_GHOST === '1';
+const bossDrive = process.env.BK_LEGENDS_BOSS === '1';
+const finalStretch = process.env.BK_LEGENDS_FINAL_STRETCH === '1';
+const timeoutCheck = process.env.BK_LEGENDS_TIMEOUT === '1';
+const specialRun = lateStarts || ghostDrive || bossDrive || finalStretch || timeoutCheck;
+const out = 'artifacts/bk-legends-' + (lateStarts ? 'late-starts' : ghostDrive ? 'ghost' : bossDrive ? 'boss' : finalStretch ? 'final-stretch' : timeoutCheck ? 'timeout' : 'playthrough');
 await mkdir(out, { recursive: true });
-const preview = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4335', '--strictPort'], { stdio: 'inherit' });
+const preview = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', port, '--strictPort'], { stdio: 'inherit' });
 let browser;
 let page;
 let context;
-const report = { rounds: [], errors: [], controls: [], captureWarnings: [] };
-const requestedRounds = Number(process.env.BK_LEGENDS_ROUNDS ?? 3);
-assert.ok(Number.isInteger(requestedRounds) && requestedRounds >= 1 && requestedRounds < CAMPAIGN.length, 'Invalid campaign round limit');
+const report = { rounds: [], starts: [], errors: [], controls: [], captureWarnings: [] };
+const requestedRounds = specialRun ? 0 : Number(process.env.BK_LEGENDS_ROUNDS ?? 3);
+assert.ok(specialRun || (Number.isInteger(requestedRounds) && requestedRounds >= 1 && requestedRounds <= CAMPAIGN.length), 'Invalid campaign round limit');
+
+// A simulated record of earlier wins only. The target challenge is still unplayed.
+function lateCampaignSave(challenge) {
+  let save = openStarter(initialLegends());
+  for (const scenario of [...TRAINING.slice(0, 2), ...CAMPAIGN.slice(0, challenge - 1)]) {
+    const result = { homeScore: 35, awayScore: scenario.awayScore, passYards: 50, rushYards: 50, plays: 12 };
+    save = recordClear(save, scenario, result, save.lineup);
+  }
+  const starter = save.lineup[7];
+  save = revealPack(buyPack(save, 'WR', challenge <= 11 ? 'good' : 'elite'), () => 0.25);
+  const receiver = save.pack?.choices?.find(id => !save.lineup.includes(id));
+  assert.ok(receiver, 'Fixture needs a new receiver');
+  save = equip(claimPack(save, receiver), 7, receiver);
+  save = trainCard(save, save.lineup[5]);
+  assert.equal(save.complete, challenge - 1);
+  assert.notEqual(save.lineup[7], starter);
+  assert.equal(save.owned[save.lineup[5]].level, 1);
+  return save;
+}
 async function capture(name) {
   if (!page) return;
   try {
@@ -33,7 +62,7 @@ try {
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
   context = await browser.newContext({
     viewport: { width: 844, height: 470 }, hasTouch: true,
-    recordVideo: { dir: out, size: { width: 640, height: 356 } },
+    ...(!lateStarts && !timeoutCheck && { recordVideo: { dir: out, size: { width: 640, height: 356 } } }),
   });
   page = await context.newPage();
   page.on('pageerror', error => report.errors.push(error.message));
@@ -109,14 +138,33 @@ try {
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Campaign overflows at ' + width);
-    await capture('campaign-' + width);
+    if (!timeoutCheck) await capture('campaign-' + width);
   }
   await page.setViewportSize({ width: 844, height: 470 });
+
+  async function verifyDefenseTimeout(field, click) {
+    const state = () => field.locator('body').evaluate(() => window.bk3dDiagnostics());
+    const before = await state();
+    await click('unitDefenseTimeout');
+    const timed = await state();
+    assert.equal(timed.mini.timeouts, before.mini.timeouts - 1);
+    assert.equal(timed.mini.defenseTimeout, true);
+    assert.equal(timed.drive.clock, before.drive.clock);
+    assert.equal(await field.locator('#unitDefenseTimeout').isEnabled(), false);
+    await click('unitSimBook');
+    const after = await state();
+    assert.equal(after.mini.defenseTimeout, false);
+    const used = timed.drive.clock - after.drive.clock;
+    assert.ok(used > 0 && used <= 5);
+    report.defenseTimeout = { before: timed.drive.clock, after: after.drive.clock };
+    console.log('Defensive timeout verified:', report.defenseTimeout);
+  }
 
   async function playChallenge({ title, ball, clock, attackEndZone, passTarget = 0, rushTarget = 0 }, retry = false) {
     console.log('Starting', title);
     const slug = title.toLowerCase().replaceAll(/[^a-z]+/g, '-');
-    await legends.getByRole('button', { name: 'Play challenge', exact: true }).click();
+    const play = ghostDrive ? /Play The Winning Drive|Beat your best/ : bossDrive ? 'Play Summit Blitz' : 'Play challenge';
+    await legends.getByRole('button', { name: play, exact: true }).click();
     const iframe = page.locator('iframe[title="BK Legends 3D football field"]');
     await iframe.waitFor();
     const handle = await iframe.elementHandle();
@@ -153,6 +201,7 @@ try {
     assert.equal(initial.drive.ball, ball);
     const roundStarted = Date.now();
     assert.equal(initial.players[5].teamAbbr, 'BKL');
+    if (bossDrive) assert.deepEqual(initial.defense.blitzers, [16, 17]);
     await field.evaluate(() => window.bkSetGraphicsQualityForQA('eco'));
     let kicked = false, liveDefense = 0;
     await capture(slug + '-playbook');
@@ -178,6 +227,10 @@ try {
             await step(.8);
             liveDefense++;
           } else {
+            if (finalStretch && current.mini.timeouts > 0 && !report.defenseTimeout) {
+              await verifyDefenseTimeout(field, click);
+              continue;
+            }
             await click('unitSimBook');
           }
         } else if (current.unit) {
@@ -241,7 +294,7 @@ try {
     attackEndZone: scenario.goal === 'win' && scenario.id !== 0,
     passTarget: scenario.goal === 'pass' ? scenario.target : 0,
     rushTarget: scenario.goal === 'rush' ? scenario.target : 0,
-    next: CAMPAIGN[index + 1].title,
+    next: CAMPAIGN[index + 1]?.title ?? 'Road to Legend complete',
   }));
   for (const [index, round] of rounds.entries()) {
     await playChallenge(round);
@@ -262,6 +315,10 @@ try {
     await capture('round-' + (index + 1) + '-result');
     await result.getByRole('heading', { name: 'Challenge cleared', exact: true }).waitFor({ timeout: 1500 });
     await result.getByText('+1,000 BK Coins', { exact: true }).waitFor();
+    if ((index + 1) % 10 === 0) {
+      const reward = index + 1 === CAMPAIGN.length ? 'Chapter Pack and Legacy Pack unlocked.' : 'Chapter Pack unlocked.';
+      await result.getByText(reward, { exact: true }).waitFor();
+    }
     await result.getByLabel('Challenge stats', { exact: true }).waitFor();
     await result.getByRole('button', { name: 'Back to BK Legends' }).click();
     await legends.getByText((index + 1) + ' / 80 complete', { exact: true }).waitFor();
@@ -273,12 +330,123 @@ try {
     await legends.getByRole('heading', { name: round.next, exact: true }).waitFor();
   }
   if (requestedRounds >= 10) {
-    await legends.getByRole('button', { name: /Training Camp/ }).click();
-    const chapter = legends.getByRole('heading', { name: 'Chapter Pack', exact: true });
-    await chapter.waitFor();
-    await legends.getByRole('button', { name: 'Claim', exact: true }).first().click();
+    const rewards = legends.getByRole('region', { name: 'Unclaimed chapter packs' });
+    const trainingCamp = rewards.locator('details').filter({ hasText: 'Training Camp Pack' });
+    await trainingCamp.getByText('Training Camp Pack', { exact: true }).click();
+    await trainingCamp.getByRole('button', { name: 'Claim', exact: true }).first().click();
+    await trainingCamp.waitFor({ state: 'hidden' });
+    const chapter = legends.getByRole('button', { name: /Training Camp/ });
+    if (await chapter.getAttribute('aria-expanded') !== 'true') await chapter.click();
     await legends.getByText('Chapter Pack claimed.', { exact: true }).waitFor();
     report.chapterPackClaimed = true;
+  }
+  if (ghostDrive) {
+    const { title, ball, clock } = GHOST_SCENARIO;
+    await playChallenge({ title, ball, clock, attackEndZone: true });
+    const result = page.getByRole('dialog', { name: title });
+    await result.getByRole('heading', { name: 'Challenge cleared', exact: true }).waitFor();
+    await result.getByText(/New personal best/).waitFor();
+    await result.getByText(/Clutch Receiver 1\/2/).waitFor();
+    report.ghostResult = await result.innerText();
+    console.log(report.ghostResult);
+    await capture('ghost-result');
+    await result.getByRole('button', { name: 'Back to BK Legends' }).click();
+    await page.reload();
+    await enterLegends();
+    const ghost = legends.getByRole('region', { name: 'Ghost Drive' });
+    await ghost.getByText(/Personal best/).click();
+    await ghost.getByText(/TOUCHDOWN/).waitFor();
+    await ghost.getByRole('button', { name: 'Beat your best' }).waitFor();
+    await legends.getByText('0 / 80 complete', { exact: true }).waitFor();
+    await playChallenge({ title, ball, clock, attackEndZone: true });
+    await result.getByText(/earned Clutch Receiver/).waitFor();
+    report.ghostTrait = await result.getByText(/earned Clutch Receiver/).textContent();
+    await result.getByRole('button', { name: 'Back to BK Legends' }).click();
+    await legends.getByRole('button', { name: 'My Squad', exact: true }).click();
+    await legends.getByRole('button', { name: /^WR2 / }).click();
+    await legends.getByText(/\+3 catching in BK Legends/).waitFor();
+  }
+  if (bossDrive || finalStretch) {
+    const saveKey = await page.evaluate(() => Object.keys(localStorage).find(key => key.startsWith('bk-legends-v1:')));
+    const save = lateCampaignSave(bossDrive ? 11 : 71);
+    if (bossDrive) assert.equal(await legends.getByRole('button', { name: 'Play Summit Blitz' }).count(), 0);
+    await page.evaluate(({ key, state }) => localStorage.setItem(key, JSON.stringify(state)), { key: saveKey, state: save });
+    await page.reload();
+    await enterLegends();
+    const { title, ball, clock } = bossDrive ? CAMP_BOSS : CAMPAIGN[70];
+    await playChallenge({ title, ball, clock, attackEndZone: true });
+    const result = page.getByRole('dialog', { name: title });
+    report.targetResult = await result.innerText();
+    console.log(report.targetResult);
+    await result.getByRole('heading', { name: 'Challenge cleared', exact: true }).waitFor({ timeout: 3000 });
+    if (bossDrive) {
+      await result.getByText(/Boss beaten/).waitFor();
+      await result.getByRole('button', { name: 'Back to BK Legends' }).click();
+      await page.reload();
+      await enterLegends();
+      const boss = legends.getByRole('region', { name: 'Summit Blitz' });
+      assert.equal(await boss.getByRole('button', { name: /^Claim / }).count(), CAMP_BOSS_REWARDS.length);
+      await boss.getByRole('button', { name: 'Claim Ashton Irons' }).click();
+      await boss.getByText(/Ashton Irons earned/).waitFor();
+      assert.equal(await boss.getByRole('button', { name: /^Claim / }).count(), 0);
+      const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), saveKey);
+      assert.equal(saved.bossReward, 'solo-clb-17');
+      assert.equal(saved.coins, save.coins);
+      assert.equal(saved.complete, save.complete);
+    }
+  }
+  if (timeoutCheck) {
+    const saveKey = await page.evaluate(() => Object.keys(localStorage).find(key => key.startsWith('bk-legends-v1:')));
+    const state = lateCampaignSave(31);
+    await page.evaluate(({ key, state }) => localStorage.setItem(key, JSON.stringify(state)), { key: saveKey, state });
+    await page.reload();
+    await enterLegends();
+    await legends.getByRole('button', { name: 'Play challenge', exact: true }).click();
+    const field = page.frameLocator('iframe[title="BK Legends 3D football field"]');
+    await field.locator('#unitDefenseTimeout').waitFor({ timeout: 60_000 });
+    assert.equal(await field.locator('#unitDefenseTimeout').textContent(), 'TIMEOUT · 2');
+    await verifyDefenseTimeout(field, id => field.locator('#' + id).click());
+  }
+  if (lateStarts) {
+    // Fixed expectations keep a broken scenario definition from rewriting the test's answer.
+    const cases = [
+      { challenge: 61, title: 'Wild Card', score: 11, awayScore: 21, clock: 90, ball: 20, timeouts: 1 },
+      { challenge: 71, title: 'The Final Stretch', score: 8, awayScore: 21, clock: 80, ball: 20, timeouts: 1 },
+      { challenge: 80, title: 'The Legacy Game', score: 7, awayScore: 21, clock: 300, ball: 40, timeouts: 1 },
+    ];
+    const saveKey = await page.evaluate(() => Object.keys(localStorage).find(key => key.startsWith('bk-legends-v1:')));
+    assert.ok(saveKey, 'Starter Pack must create a Legends save');
+    for (const { challenge, title, score, awayScore, clock, ball, timeouts } of cases) {
+      const save = lateCampaignSave(challenge);
+      await page.evaluate(({ key, state }) => localStorage.setItem(key, JSON.stringify(state)), { key: saveKey, state: save });
+      await page.reload();
+      await enterLegends();
+      await legends.getByRole('heading', { name: title, exact: true }).waitFor();
+      const situation = legends.getByLabel('Starting situation', { exact: true });
+      await situation.getByText(`BK Legends ${score}–${awayScore}`, { exact: true }).waitFor();
+      await situation.getByText(String(timeouts), { exact: true }).waitFor();
+      await legends.getByRole('button', { name: 'Play challenge', exact: true }).click();
+      const field = page.frameLocator('iframe[title="BK Legends 3D football field"]');
+      await field.locator('#breakHuddle').waitFor({ timeout: 60_000 });
+      assert.equal(await field.locator('#score').textContent(), String(score), title + ' home scoreboard');
+      assert.equal(await field.locator('.away strong').textContent(), String(awayScore), title + ' away scoreboard');
+      assert.equal(await field.locator('#clock').textContent(), Math.floor(clock / 60) + ':' + String(clock % 60).padStart(2, '0'), title + ' clock display');
+      const actual = await field.locator('body').evaluate(() => {
+        const { drive, mini, players } = window.bk3dDiagnostics();
+        return {
+          score: drive.score, awayScore: mini.awayScore, clock: drive.clock, ball: drive.ball, timeouts: mini.timeouts,
+          starters: players.filter(player => player.team === 0).map(({ playerId, overall }) => ({ playerId, overall })),
+        };
+      });
+      const starters = save.lineup.slice(0, 11).map(playerId => ({ playerId, overall: playerOverall(save, playerId) }));
+      assert.deepEqual(actual, { score, awayScore, clock, ball, timeouts, starters }, title);
+      await legends.getByRole('button', { name: 'Leave challenge', exact: true }).click();
+      const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), saveKey);
+      assert.equal(saved.complete, challenge - 1);
+      assert.equal(saved.coins, save.coins);
+      report.starts.push({ challenge, title, score, awayScore, clock, ball, timeouts, starters });
+      console.log('Verified kickoff:', title);
+    }
   }
   assert.deepEqual(report.errors, []);
   console.log(JSON.stringify(report));
