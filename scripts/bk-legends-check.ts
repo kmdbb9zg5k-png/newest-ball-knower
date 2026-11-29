@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   CAMP_BOSS, CAMP_BOSS_REWARDS, CAMPAIGN, CARD_BY_ID, CHAPTERS, FIRST_CLEAR_COINS, GHOST_SCENARIO, PACK_POSITIONS, POSITIONS, TRAINING, boostPack, buyPack, chapterChoices, claimBossReward, claimChapter,
-  claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, gameSquad, initialLegends, isLegendsResult, openStarter,
+  claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, exchangeCost, gameSquad, initialLegends, isLegendsResult, openStarter,
   ghostTraitWins, loadLegends, packOptionCount, packTier, playerOverall, recordClear, revealPack, swapIncompletePack, trainCard, trainingCost, type LegendsResult,
 } from '../bkLegends';
 import { finishLegendsGhost, readLegendsField, setLegendsStart } from '../public/play-moment-3d/legends-field.js';
@@ -259,6 +259,16 @@ assert.equal(state.lineup[7], card);
 assert.ok(state.owned[old]);
 assert.ok(duplicates(state) >= 3);
 const target = exchangeCardId('K')!;
+const donor = state.lineup[0];
+const split = { ...state, owned: { ...state.owned, [donor]: { ...state.owned[donor], copies: 3 } } };
+const preview = exchangeCost(split);
+assert.deepEqual(preview, [{ id: donor, copies: 2 }, { id: card, copies: 1 }]);
+assert.equal(exchangeCard(state, 'K', preview), state);
+const trade = exchangeCard(split, 'K', preview);
+assert.equal(trade.owned[donor].copies, 1);
+assert.equal(trade.owned[card].copies, split.owned[card].copies - 1);
+assert.equal(trade.owned[target].copies, 1);
+assert.equal(exchangeCard(trade, 'K', preview), trade);
 state = exchangeCard(state, 'K');
 assert.ok(state.owned[target]);
 assert.equal(state.lineup[7], card);

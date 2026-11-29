@@ -355,16 +355,29 @@ export function duplicates(state: LegendsState) {
   return Object.values(state.owned).reduce((sum, card) => sum + card.copies - 1, 0);
 }
 export function exchangeCardId(position: Position) { return packPool(position, 'elite').at(-1)?.id; }
-export function exchangeCard(state: LegendsState, position: Position) {
+type ExchangeCost = { id: string; copies: number }[];
+export function exchangeCost(state: LegendsState): ExchangeCost {
+  const cost: ExchangeCost = [];
+  let remaining = 3;
+  for (const [id, card] of Object.entries(state.owned)) {
+    const copies = Math.min(remaining, card.copies - 1);
+    if (copies <= 0) continue;
+    cost.push({ id, copies });
+    remaining -= copies;
+    if (remaining === 0) return cost;
+  }
+  return [];
+}
+export function exchangeCard(state: LegendsState, position: Position, expectedCost?: ExchangeCost) {
   const id = exchangeCardId(position);
-  if (!id || state.owned[id] || duplicates(state) < 3) return state;
+  if (!id || state.owned[id]) return state;
+  const cost = exchangeCost(state);
+  if (!cost.length || (expectedCost && (expectedCost.length !== cost.length ||
+      cost.some((item, i) => item.id !== expectedCost[i].id || item.copies !== expectedCost[i].copies)))) return state;
   const owned = { ...state.owned };
-  let cost = 3;
-  for (const [key, card] of Object.entries(owned)) {
-    const spent = Math.min(cost, card.copies - 1);
-    if (spent > 0) owned[key] = { ...card, copies: card.copies - spent };
-    cost -= spent;
-    if (!cost) break;
+  for (const item of cost) {
+    const card = owned[item.id];
+    owned[item.id] = { ...card, copies: card.copies - item.copies };
   }
   return addCard({ ...state, owned }, id);
 }

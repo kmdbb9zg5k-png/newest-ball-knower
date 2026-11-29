@@ -4,7 +4,7 @@ import {
   BOSS_REWARD_BONUS, CAMP_BOSS, CAMP_BOSS_REWARDS, CAMP_BOSS_UNLOCK, CAMPAIGN, CARD_BY_ID, CHAPTERS, FIRST_CLEAR_COINS,
   GHOST_SCENARIO, GHOST_TRAIT_BONUS, GHOST_TRAIT_WINS, GHOST_TRAIT_YARDS,
   PACK_POSITIONS, PACK_TIERS, PACK_TIER_IDS, POSITIONS, PREMIUM_PRICE, TRAINING,
-  boostPack, buyPack, chapterChoices, claimBossReward, claimChapter, claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, ghostTraitWins,
+  boostPack, buyPack, chapterChoices, claimBossReward, claimChapter, claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, exchangeCost, ghostTraitWins,
   gameSquad, goalText, initialLegends, isLegendsResult, loadLegends, openStarter, opponentName, packOptionCount, packTier, playerOverall, recordClear,
   revealPack, squadOverall, swapIncompletePack, trainCard, trainingCost, type LegendsResult, type LegendsState, type PackTier, type Position, type Scenario,
 } from './bkLegends';
@@ -184,6 +184,8 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
   const candidateIds = Object.keys(save.owned).filter(id => CARD_BY_ID.get(id)?.position === POSITIONS[slot])
     .sort((a, b) => playerOverall(save, b) - playerOverall(save, a) || a.localeCompare(b));
   const exchangeTarget = exchangeCardId(position);
+  const tradeCost = section === 'Exchange' ? exchangeCost(save) : [];
+  const spareCount = section === 'Exchange' ? duplicates(save) : 0;
   const offer = PACK_TIERS[selectedTier];
   const available = packOptionCount(position, selectedTier) >= 3;
   const pendingTier = save.pack ? packTier(save.pack) : null;
@@ -437,12 +439,22 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
       </section>}
       {section === 'Exchange' && <section className="bkl-panel bkl-art-panel">
         <header className="bkl-tab-art bkl-exchange-art">
-          <p className="bkl-kicker"><Shield aria-hidden="true"/> {duplicates(save)} spare copies</p>
+          <p className="bkl-kicker"><Shield aria-hidden="true"/> {spareCount} spare {spareCount === 1 ? 'copy' : 'copies'}</p>
           <h1>Player Exchange</h1>
         </header>
-        <p>Trade any 3 spare copies for the player shown. Your first copy of every card stays in your collection.</p>
+        <p>Exchange 3 spare copies for the player shown. Your first copy of every card stays in your collection.</p>
         <PositionPicker position={position} onChange={setPosition}/>
-        {exchangeTarget && <PlayerCard id={exchangeTarget} action={save.owned[exchangeTarget] ? 'Already owned' : 'Exchange 3 spare copies'} disabled={Boolean(save.owned[exchangeTarget]) || duplicates(save) < 3} onAction={() => change(state => exchangeCard(state, position), 'Exchange complete. Player added to your collection.')}/>}
+        {exchangeTarget && !save.owned[exchangeTarget] && (tradeCost.length
+          ? <div><h3>Copies you’ll trade</h3><ul>{tradeCost.map(item => <li key={item.id}>
+              {CARD_BY_ID.get(item.id)?.name ?? `Retired player (${item.id})`} × {item.copies}
+            </li>)}</ul></div>
+          : <p>You need {3 - spareCount} more spare {3 - spareCount === 1 ? 'copy' : 'copies'} for this exchange.</p>)}
+        {exchangeTarget && <PlayerCard id={exchangeTarget} action={save.owned[exchangeTarget] ? 'Already owned' : 'Exchange 3 spare copies'}
+          disabled={Boolean(save.owned[exchangeTarget]) || !tradeCost.length} onAction={() => {
+            const name = CARD_BY_ID.get(exchangeTarget)!.name;
+            const status = change(state => exchangeCard(state, position, tradeCost), `Exchange complete. ${name} added to your collection.`);
+            if (status === 'unchanged') setNotice('Your collection changed. Review the updated exchange.');
+          }}/>}
       </section>}
     </>}
     <p className="bkl-save-note">BK Legends progress and campaign coins are saved on this device.</p>
