@@ -15,7 +15,7 @@ type Props = {
   ownerName?: string;
   availability?: FantasyPlayerAvailability;
   ranking?: FantasyRanking;
-  watchAction?: { watched: boolean; onToggle: () => void };
+  watchAction?: { watched: boolean; disabled?: boolean; onToggle: () => void };
   primaryAction?: { label: string; onAction: () => void; disabled?: boolean };
   onClose: () => void;
 };
@@ -310,7 +310,7 @@ export const FantasyPlayerDetail: React.FC<Props> = ({
           {(primaryAction || watchAction) && (
             <footer className="sticky bottom-0 z-20 grid gap-2 border-t border-white/10 bg-[#101217]/95 px-4 py-3 pb-[max(.75rem,env(safe-area-inset-bottom))] backdrop-blur-xl sm:grid-cols-2 sm:pb-3">
               {primaryAction && <button onClick={primaryAction.onAction} disabled={primaryAction.disabled} className="min-h-12 w-full rounded-xl bg-[#D4AF37] px-3 text-sm font-black text-black disabled:opacity-40">{primaryAction.label}</button>}
-              {watchAction && <button onClick={watchAction.onToggle} className={`min-h-12 w-full rounded-xl text-sm font-black ${primaryAction ? 'border border-white/10 bg-white/5 text-white' : 'bg-[#D4AF37] text-black'}`}>{watchAction.watched ? 'REMOVE FROM MY GUYS' : 'ADD TO MY GUYS'}</button>}
+              {watchAction && <button disabled={watchAction.disabled} onClick={watchAction.onToggle} className={`min-h-12 w-full rounded-xl text-sm font-black ${primaryAction ? 'border border-white/10 bg-white/5 text-white' : 'bg-[#D4AF37] text-black'}`}>{watchAction.watched ? 'REMOVE FROM MY GUYS' : 'ADD TO MY GUYS'}</button>}
             </footer>
           )}
           <div aria-hidden="true" className="h-[max(.75rem,env(safe-area-inset-bottom))] bg-[#101217] sm:h-3" />

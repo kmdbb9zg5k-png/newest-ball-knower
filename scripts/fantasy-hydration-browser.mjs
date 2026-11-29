@@ -6,25 +6,20 @@ import {chromium} from 'playwright';
 
 // Execute the real components' hydration hooks and edit handlers in a small
 // React fixture. Deferred reads reproduce edits made while the cloud is slow.
-const hub=await readFile('FantasyHub.tsx','utf8'),draft=await readFile('LeagueLiveDraftRoom.tsx','utf8');
+const draft=await readFile('LeagueLiveDraftRoom.tsx','utf8');
 const section=(s,a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)));
 const effectAt=(s,needle)=>s.lastIndexOf('useEffect(',s.indexOf(needle));
-const watchEffectStart=effectAt(hub,'void loadUserState<string[]>');
-const watchEffect=hub.slice(watchEffectStart,hub.indexOf('}, []);',watchEffectStart)+7);
 const draftEffectStart=effectAt(draft,'void loadMyCloudDraftPreferences');
 const draftEffects=draft.slice(draftEffectStart,draft.indexOf('  useEffect(()=>{\n    const timer=window.setInterval',draftEffectStart));
-const source=`import {normalizeFantasyWatchlist} from './fantasyWatchlist';import React,{useState,useRef,useEffect}from'react';import{createRoot}from'react-dom/client';
+const source=`import {useFantasyWatchlist} from './useFantasyWatchlist';import {migrateLegacyWatchlist} from './fantasyWatchlist';import React,{useState,useRef,useEffect}from'react';import{createRoot}from'react-dom/client';
 const w=window as any;w.reads=[];w.saves=[];
-const loadUserState=(key:string)=>new Promise((resolve,reject)=>w.reads.push({key,resolve,reject}));
-const saveUserState=async(key:string,value:any)=>{w.saves.push({key,value});};
+w.migrateLegacyWatchlist=migrateLegacyWatchlist;
 const loadMyCloudDraftPreferences=(league:string,member:string)=>new Promise((resolve,reject)=>w.reads.push({key:league,resolve,reject}));
 const saveMyCloudDraftPreferences=async(league:string,member:string,value:any)=>{w.saves.push({key:league,value});};
 type DraftPreferences={queue:string[],favorites:string[],doNotDraft:string[],preRankings:string[]};
 const EMPTY_PREFERENCES:DraftPreferences={queue:[],favorites:[],doNotDraft:[],preRankings:[]};
-function Watch(){const currentUser={id:'fixture-user'};
-${section(hub,'  const [watchlist, setWatchlist]','  const fantasyPositions')}
-${watchEffect}
-${section(hub,'  const toggleWatch =','  const enterPublicLeague')}
+function Watch({owner}:{owner?:string}){
+const {watchlist,toggleWatch}=useFantasyWatchlist(owner,true);
 return <><button onClick={()=>toggleWatch('local')}>Toggle local watch</button><output id="watch">{JSON.stringify(watchlist)}</output></>;
 }
 function Draft({scope}:{scope:string}){const activeLeague={id:scope},myMember={id:'manager'};
@@ -33,14 +28,20 @@ ${draftEffects}
 ${section(draft,'  const editPreferences=','  if(!activeLeague||!draft)')}
 return <><button onClick={()=>toggleQueue('local')}>Toggle local queue</button><button onClick={()=>togglePreference('favorites','fav')}>Favorite</button><output id="prefs">{JSON.stringify(preferences)}</output></>;
 }
-function App(){const[scope,setScope]=useState('A');return <><Watch/><Draft scope={scope}/><button onClick={()=>setScope('B')}>Other league</button></>};createRoot(document.getElementById('root')!).render(<App/>);`;
-const bundle=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"production"'}});
+function App(){const[scope,setScope]=useState('A');const [owner,setOwner]=useState<string|undefined>('fixture-user');return <><Watch key={owner||'guest'} owner={owner}/><button onClick={()=>setOwner('account-b')}>Switch account</button><button onClick={()=>setOwner(undefined)}>Sign out</button><button onClick={()=>setOwner('fixture-user')}>First account</button><Draft scope={scope}/><button onClick={()=>setScope('B')}>Other league</button></>};createRoot(document.getElementById('root')!).render(<App/>);`;
+const bundle=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'tsx'},plugins:[{name:'fixture-cloud',setup(api){
+  api.onResolve({filter:/^\.\/userStateCloud$/},()=>({path:'cloud',namespace:'fixture'}));
+  api.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`
+    export const loadUserState=(key,owner)=>new Promise((resolve,reject)=>window.reads.push({key,owner,resolve,reject}));
+    export const saveUserState=async(key,value,owner)=>{window.saves.push({key,value,owner});};
+  `}));
+}}],bundle:true,write:false,format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"production"'}});
 const server=createServer((req,res)=>{if(req.url==='/fixture.js'){res.setHeader('content-type','application/javascript');res.end(bundle.outputFiles[0].text);}else res.end('<html><meta name="viewport" content="width=device-width"><div id="root"></div><script src="/fixture.js"></script></html>');});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH,headless:true,args:['--no-sandbox']});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.addInitScript(()=>localStorage.setItem('bk-fantasy-watchlist-v1',JSON.stringify({bad:'old save'})));
+ await page.addInitScript(()=>localStorage.setItem('bk-fantasy-watchlist-v2:fixture-user',JSON.stringify({bad:'old save'})));
  await page.goto(`http://127.0.0.1:${server.address().port}`);await page.waitForFunction(()=>window.reads.length===2);
  assert.deepEqual(JSON.parse(await page.locator('#watch').textContent()),[],'Malformed local preference must open as an empty watchlist');
  await page.getByText('Toggle local watch',{exact:true}).click();await page.getByText('Toggle local queue',{exact:true}).click();await page.getByText('Favorite',{exact:true}).click();
@@ -53,6 +54,35 @@ try{
  await page.waitForFunction(()=>JSON.parse(document.querySelector('#prefs').textContent).queue.length===0);
  assert.deepEqual(JSON.parse(await page.locator('#prefs').textContent()),{queue:[],favorites:[],doNotDraft:[],preRankings:[]},'Switching leagues clears previous league preferences');
  await page.evaluate(()=>window.reads.find(r=>r.key==='B').reject(new Error('fixture unavailable')));await page.waitForTimeout(500);assert.equal((await page.evaluate(()=>window.saves)).filter(s=>s.key==='B').length,0,'Failed untouched restore must not overwrite server preferences');
+ assert.equal(saves.find(s=>s.key==='fantasy_watchlist').owner,'fixture-user');
+ await page.evaluate(()=>{
+   localStorage.setItem('bk-fantasy-watchlist-v1',JSON.stringify(['b-private']));
+   window.migrateLegacyWatchlist('account-b');
+ });
+ await page.getByText('Switch account',{exact:true}).click();
+ await page.waitForFunction(()=>window.reads.some(r=>r.owner==='account-b'));
+ assert.deepEqual(JSON.parse(await page.locator('#watch').textContent()),['b-private']);
+ await page.getByText('Sign out',{exact:true}).click();
+ assert.deepEqual(JSON.parse(await page.locator('#watch').textContent()),[]);
+ await page.evaluate(()=>window.reads.find(r=>r.owner==='account-b').resolve(['late-b']));
+ await page.getByText('Toggle local watch',{exact:true}).click();
+ assert.deepEqual(JSON.parse(await page.locator('#watch').textContent()),['local']);
+ await page.getByText('First account',{exact:true}).click();
+ assert.deepEqual(JSON.parse(await page.locator('#watch').textContent()),['remote','local']);
+ await page.evaluate(()=>window.reads.filter(r=>r.owner==='fixture-user').at(-1).reject(new Error('offline')));
+ await page.getByText('Toggle local watch',{exact:true}).click();
+ await page.getByText('Sign out',{exact:true}).click();
+ await page.getByText('First account',{exact:true}).click();
+ await page.waitForFunction(()=>window.reads.filter(r=>r.owner==='fixture-user').length===3);
+ await page.evaluate(()=>window.reads.filter(r=>r.owner==='fixture-user').at(-1).resolve(['remote','local','other-device']));
+ await page.waitForFunction(()=>JSON.parse(document.querySelector('#watch').textContent).includes('other-device'));
+ assert.deepEqual(JSON.parse(await page.locator('#watch').textContent()),['remote','other-device'],'An offline removal must survive a remount and merge with other-device edits');
+ assert.ok((await page.evaluate(()=>window.saves)).every(s=>s.key!=='fantasy_watchlist'||s.owner==='fixture-user'));
+ await page.evaluate(()=>{
+   localStorage.setItem('bk-fantasy-watchlist-v1',JSON.stringify(['unknown']));
+   window.migrateLegacyWatchlist(null);
+ });
+ assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('bk-fantasy-watchlist-unassigned-v1'))),['unknown']);
  assert.deepEqual(errors,[]);
  await page.close();
  const second=await browser.newPage();await second.goto(`http://127.0.0.1:${server.address().port}`);await second.waitForFunction(()=>window.reads.length===2);

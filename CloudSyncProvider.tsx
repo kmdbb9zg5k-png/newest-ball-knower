@@ -6,6 +6,7 @@ import { ensureOnlineSession, isCloudConfigured, supabase } from './supabase';
 import { claimPendingGuestAccountMerge, hasPendingGuestAccountMerge } from './accountIdentity';
 import { cloudStateFingerprint, registerCloudStateCommitted, registerFullCloudStateFlush } from './cloudSyncCoordinator';
 import { AGENT_PENDING_RECRUIT_ACTION_KEY, AGENT_PENDING_SIGNING_KEY, loadUserStates, saveUserStates, UserStateRow } from './userStateCloud';
+import { migrateLegacyWatchlist } from './fantasyWatchlist';
 import { AccountDeletionRecoveryNotice } from './AccountDeletionRecoveryNotice';
 import { SOLO_FRANCHISE_SAVE_KEYS } from './soloSaveKeys';
 
@@ -234,7 +235,7 @@ function clearSyncedLocalState() {
   for (const entry of CLOUD_STORAGE) localStorage.removeItem(entry.localKey);
   localStorage.removeItem(AGENT_PENDING_RECRUIT_ACTION_KEY);
   localStorage.removeItem(AGENT_PENDING_SIGNING_KEY);
-  localStorage.removeItem('bk-fantasy-watchlist-v1');
+  migrateLegacyWatchlist(previousOwner);
 }
 
 export function useCloudSyncStatus() {
@@ -585,6 +586,7 @@ export const CloudSyncProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         bootstrapUserId = user.id;
         captureLocalChanges();
         const previousOwner = localStorage.getItem(OWNER_KEY);
+        migrateLegacyWatchlist(previousOwner);
         if (!user.is_anonymous) await claimGuestStateOrContinue(user);
         if (stopped || epoch !== identityEpoch || identitySwitchRunning || identityInvalidated) return;
         // The shell may already be playable after an offline start. A real
