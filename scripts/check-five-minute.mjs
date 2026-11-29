@@ -1,4 +1,20 @@
 import assert from 'node:assert/strict';
+import {rememberOffense,adaptiveDefenseIndex} from '../public/play-moment-3d/adaptive-defense.js';
+const priorRuns=Array(8).fill('run'), priorPasses=Array(8).fill('pass'), balanced=['run','pass','run','pass','run','pass','run','pass'];
+const scoutDrive={ball:40,down:1,toGo:10,plays:6};
+assert.equal(adaptiveDefenseIndex(priorRuns,scoutDrive,'rookie',4),4);
+assert.equal(adaptiveDefenseIndex(priorRuns.slice(0,5),scoutDrive,'pro',4),4);
+assert.equal(adaptiveDefenseIndex(balanced,scoutDrive,'all-pro',4),4);
+assert.ok([1,3,0].includes(adaptiveDefenseIndex(priorRuns,scoutDrive,'pro',4)));
+assert.ok([2,0,5].includes(adaptiveDefenseIndex(priorPasses,scoutDrive,'pro',4)));
+assert.notEqual(adaptiveDefenseIndex(priorRuns,scoutDrive,'pro',4),adaptiveDefenseIndex(priorPasses,scoutDrive,'pro',4));
+assert.equal(adaptiveDefenseIndex(priorRuns,{...scoutDrive,down:3,toGo:9},'all-pro',4),4);
+assert.equal(adaptiveDefenseIndex(priorPasses,{...scoutDrive,ball:90},'all-pro',4),4);
+assert.equal(adaptiveDefenseIndex(priorRuns,{...scoutDrive,plays:8},'all-pro',4),4);
+assert.deepEqual(rememberOffense(priorRuns,'pass'),[...priorRuns.slice(1),'pass']);
+assert.equal(priorRuns.length,8);assert.equal(rememberOffense(priorRuns,'kick'),priorRuns);
+assert.equal(adaptiveDefenseIndex([],scoutDrive,'all-pro',4),4);
+
 import {fullInitialDrive,fullSession,fullContinue,fullPossessionEnd,fullExpired,fullOffenseEnd,fullCpuPlay,fullKick,fullRecord} from '../public/play-moment-3d/five-minute.js';
 import {miniGameFromSearch,miniSnap,miniBetweenPlays,miniSpike} from '../public/play-moment-3d/mini-games.js';
 const config=miniGameFromSearch('?mode=five-minute&team=JCY&opponent=OKC&difficulty=pro');
