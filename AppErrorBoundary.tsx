@@ -2,6 +2,10 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Bug, CheckCircle2 } from 'lucide-react';
 import { createIssueDiagnostic, submitIssueReport, type IssueDiagnostic } from './issueReporting';
 
+export function reloadAppAfterError() {
+  try { window.location.reload(); } catch {}
+}
+
 interface Props { children: ReactNode }
 interface State { error: Error | null; report: IssueDiagnostic | null; reportState: 'idle' | 'sending' | 'sent' }
 
@@ -41,10 +45,6 @@ export class AppErrorBoundary extends Component<Props, State> {
     else this.setState({ reportState: 'idle' });
   };
 
-  private reload = () => {
-    try { window.location.reload(); } catch {}
-  };
-
   private resetToHome = () => {
     try {
       window.history.replaceState({}, '', window.location.pathname);
@@ -66,7 +66,7 @@ export class AppErrorBoundary extends Component<Props, State> {
             One screen hit an unexpected error, so Ball Knower stopped that screen instead of letting the entire app white-screen.
           </p>
           <div className="mt-6 grid gap-3 sm:grid-cols-2">
-            <button type="button" onClick={this.reload} className="min-h-12 rounded-2xl bg-[var(--bk-team-accent,#d8a93a)] px-4 text-sm font-black text-black">TRY AGAIN</button>
+            <button type="button" onClick={reloadAppAfterError} className="min-h-12 rounded-2xl bg-[var(--bk-team-accent,#d8a93a)] px-4 text-sm font-black text-black">TRY AGAIN</button>
             <button type="button" onClick={this.resetToHome} className="min-h-12 rounded-2xl border border-white/10 bg-white/5 px-4 text-sm font-black text-white">RETURN HOME</button>
           </div>
           <button type="button" onClick={this.reportIssue} disabled={this.state.reportState === 'sending'} className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-red-400/25 bg-red-400/10 px-4 text-sm font-black text-red-200 disabled:opacity-60">
