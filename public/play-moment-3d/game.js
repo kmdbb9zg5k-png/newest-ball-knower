@@ -1,3 +1,4 @@
+import {showGameFailure} from './game-failure.js';
 import {ATHLETE_ROSTER_SLOTS,gameAthlete as sanitizeGameAthlete,hasStoredGameAccount,readGuestGameAthlete} from './game-athlete.js?v=locker-athlete-2';
 import {readLegendsField,setLegendsStart,reportLegendsResult,finishLegendsGhost} from './legends-field.js';
 import {readGameGearProfile,sanitizeGameGear,gameGearRosterId} from './game-gear.js';
@@ -1131,7 +1132,23 @@ function coverage(dt){
  }
  let lastDraw=NaN;
  const arenaNeedsLandscape=miniConfig?.mode==='arena'?matchMedia('(orientation:portrait) and (max-width:699px)'):null;
+ let runtimeFailed=false;
  function loop(now){
+  if(runtimeFailed)return;
+  try{advanceFrame(now)}catch(error){
+   runtimeFailed=true;
+   paused=true;
+   cancelAnimationFrame(raf);
+   keys.clear();
+   input.x=input.z=0;
+   input.sprint=false;
+   input.pointer=input.sprintPointer=null;
+   showGameFailure(document);
+   window.dispatchEvent?.(new Event('bk-field-runtime-failed'));
+   console.error('[Ball Knower field stopped]',error);
+  }
+ }
+ function advanceFrame(now){
   raf=requestAnimationFrame(loop);const dt=Math.min(.25,Math.max(0,(now-last)/1000)||.016);last=now;
   if(document.hidden||arenaNeedsLandscape?.matches||r.lost||(paused&&!activeContact&&!replaying))return;
   if(replaying)advanceReplay(dt);else if((!paused||activeContact)&&!qaStepping){accumulator+=dt;let steps=0;while(accumulator>=1/60&&steps++<15){simulate(1/60);accumulator-=1/60;if(paused&&!activeContact)break}}
