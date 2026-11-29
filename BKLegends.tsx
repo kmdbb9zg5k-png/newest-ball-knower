@@ -6,7 +6,7 @@ import {
   PACK_POSITIONS, PACK_TIERS, PACK_TIER_IDS, POSITIONS, PREMIUM_PRICE, TRAINING,
   boostPack, buyPack, chapterChoices, claimBossReward, claimChapter, claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, exchangeCost, ghostTraitWins,
   gameSquad, goalText, initialLegends, isLegendsResult, loadLegends, openStarter, opponentName, packOptionCount, packTier, playerOverall, recordClear,
-  revealPack, squadOverall, swapIncompletePack, trainCard, trainingCost, type LegendsResult, type LegendsState, type PackTier, type Position, type Scenario,
+  revealPack, squadOverall, swapIncompletePack, trainCard, trainingOffer, type LegendsResult, type LegendsState, type PackTier, type Position, type Scenario,
 } from './bkLegends';
 import './bkLegends.css';
 
@@ -180,7 +180,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
   const ghostAttempt = attempt?.scenario.id === GHOST_SCENARIO.id;
   const bossAttempt = attempt?.scenario.id === CAMP_BOSS.id;
   const bossReward = CAMP_BOSS_REWARDS.find(reward => reward.id === save.bossReward);
-  const cost = currentCard ? trainingCost(save, currentCard) : null;
+  const upgrade = trainingOffer(save, slot);
   const candidateIds = Object.keys(save.owned).filter(id => CARD_BY_ID.get(id)?.position === POSITIONS[slot])
     .sort((a, b) => playerOverall(save, b) - playerOverall(save, a) || a.localeCompare(b));
   const exchangeTarget = exchangeCardId(position);
@@ -337,8 +337,15 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
         {owned && <div className="bkl-upgrade">
           <strong>{CARD_BY_ID.get(currentCard)?.name} · Level {owned.level + 1}</strong>
           <span>{format.format(save.training)} Training Points</span>
-          {cost === null ? <span>Max level</span> : <><span>{owned.level >= 1 && owned.clears < 3 ? `Clear 3 challenges or drills with this player starting · ${owned.clears}/3` : '+4 OVR, up to 99'}</span>
-            <button className="bkl-gold" disabled={save.training < cost || (owned.level >= 1 && owned.clears < 3)} onClick={() => change(state => trainCard(state, currentCard), 'Player upgraded.')}>Upgrade · {cost} Training Points</button></>}
+          {upgrade === null ? <span>Max level</span> : <>
+            <span>{upgrade.overall} → {upgrade.nextOverall} OVR</span>
+            {owned.level >= 1 && owned.clears < 3 && <span>Clear 3 challenges or drills with this player starting · {owned.clears}/3</span>}
+            <button className="bkl-gold" disabled={save.training < upgrade.cost || (owned.level >= 1 && owned.clears < 3)} onClick={() => {
+              const status = change(state => trainCard(state, currentCard, upgrade),
+                `${selectedStarter.name} upgraded to ${upgrade.nextOverall} OVR for ${upgrade.cost} Training Points.`);
+              if (status === 'unchanged') setNotice('Your squad or Training Points changed. Review the updated upgrade.');
+            }}>Upgrade · {upgrade.cost} Training Points</button>
+          </>}
         </div>}
         {save.starterOpened && <section className="bkl-depth-reserves" aria-label={depthLabels[slot] + ' depth'}>
           <h3>Available depth</h3>
