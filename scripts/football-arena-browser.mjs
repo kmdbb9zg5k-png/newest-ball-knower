@@ -160,7 +160,7 @@ try{
     await page.route('**/play-moment-3d-preview.html?**',route=>{
       const fault=frameFault;frameFault='';
       const startup=fault==='stall'?'':`<script type="module">import{reportArenaField}from'/football-arena-bridge.js';reportArenaField('${fault==='boot'?'failed':'ready'}')</script>`;
-      return route.fulfill({contentType:'text/html',body:`<!doctype html><html><body>Bridge fixture${startup}</body></html>`});
+      return route.fulfill({contentType:'text/html',body:`<!doctype html><html><body><canvas id="game"></canvas><a href="/">Back to Ball Knower</a>${startup}</body></html>`});
     });
     const sendFrameMessage=async (n,type,stats)=>{
       const iframe=page.locator(`iframe[src*="drive=${n}"]`);await iframe.waitFor();
@@ -225,7 +225,16 @@ try{
     assert.equal(calls.slice(beforeRecovery).filter(c=>c.action==='begin').length,1);
     await page.evaluate(()=>{window.bkQaBackgrounded=false;document.dispatchEvent(new Event('visibilitychange'));});
     await page.locator('.football-session-frame:not([inert])[src*="drive=2"]').waitFor();
-    await sendFrameMessage(2,'bk-arena-failed');
+    const driveFrame=await page.locator('.football-session-frame').elementHandle().then(handle=>handle.contentFrame());
+    await driveFrame.getByRole('link',{name:'Back to Ball Knower'}).click();
+    await page.getByRole('button',{name:'Keep playing'}).click();
+    assert.match(driveFrame.url(),/drive=2/,'Cancelling the exit preserves the running field');
+    if(width===390){
+      await page.route('**/field-navigation-fixture',route=>route.fulfill({contentType:'text/html',body:'<h1>Home</h1>'}));
+      await driveFrame.goto(base+'/field-navigation-fixture');
+    }else{
+      await sendFrameMessage(2,'bk-arena-failed');
+    }
     await page.getByRole('heading',{name:'The drive was interrupted'}).waitFor();
     assert.equal(await page.getByRole('button',{name:'Retry kickoff'}).count(),0,'A live drive cannot restart');
     await page.getByRole('button',{name:'Record 0 and continue'}).click();

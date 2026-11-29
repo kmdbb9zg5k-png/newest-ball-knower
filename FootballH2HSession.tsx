@@ -206,6 +206,23 @@ export default function FootballH2HSession({me,initialTeam='JCY',initialMatch,fr
  const ourScore=scoreSum(ours),theirScore=scoreSum(theirs);
  const outcome=closed?'Match closed':pending?'Waiting for your opponent':ourScore>theirScore?'You win!':ourScore<theirScore?'You lose':'Tie game';
  const retry=()=>{if(pendingResult.current)void finishDrive(pendingResult.current,pendingExpired.current);else if(currentRival.current)void beginDrive(currentMatch.current,currentRival.current,ours.length+1);};
+ function checkFieldDocument(iframe:HTMLIFrameElement){
+  if(accepted.current||iframe!==frame.current)return;
+  const doc=iframe.contentDocument;
+  if(doc?.URL==='about:blank'&&!fieldStarted.current)return;
+  if(!doc?.querySelector('canvas#game')){
+   setFieldStatus(fieldStarted.current?'play-interrupted':'kickoff-failed');
+   return;
+  }
+  // The field's generic Home links must leave through the match confirmation.
+  doc.addEventListener('click',event=>{
+   const target=event.target as Element|null;
+   const link=target?.closest?.('a[href="/"]');
+   if(!link||accepted.current)return;
+   event.preventDefault();
+   requestExit();
+  });
+ }
  function retryKickoff(){if(fieldStarted.current)return;setFieldStatus('loading');setFieldVersion(version=>version+1);}
  function recordInterruptedDrive(){if(accepted.current)return;accepted.current=true;void finishDrive({points:0,yards:0,plays:0},true);}
  const otherId=match?(match.challenger_id===me?match.opponent_id:match.challenger_id):null;
@@ -218,7 +235,7 @@ export default function FootballH2HSession({me,initialTeam='JCY',initialMatch,fr
   {phase==='loading'&&<section className="football-session-stage"><h1>Preparing kickoff</h1>{error?<><p role="alert">{error}</p><button type="button" disabled={busy||!rival} onClick={retry}>Retry next drive</button></>:<p role="status">Loading your next drive…</p>}</section>}
   {(phase==='game'||phase==='intermission')&&rival&&<><div className="football-session-score"><span>You <b>{ourScore}</b></span><small>{rival.simulated?'CPU · automated practice':rival.name} · {theirs.length}/3 opponent drives</small><span><b>{theirScore}</b> {teamInfo(rival.team).abbr}</span></div>
    {phase==='game'&&attempt&&<div className="football-session-field">
-    <iframe ref={frame} key={`${rival.id}:${attempt.drive}:${fieldVersion}`} title={`Football H2H offensive drive ${attempt.drive}`} src={footballDriveUrl(rival.id,attempt)} allow="fullscreen" inert={leaving||fieldStatus!=='ready'} className="football-session-frame"/>
+    <iframe ref={frame} onLoad={event=>checkFieldDocument(event.currentTarget)} key={`${rival.id}:${attempt.drive}:${fieldVersion}`} title={`Football H2H offensive drive ${attempt.drive}`} src={footballDriveUrl(rival.id,attempt)} allow="fullscreen" inert={leaving||fieldStatus!=='ready'} className="football-session-frame"/>
     {fieldStatus!=='ready'&&<section className="football-session-stage football-field-status" aria-live="polite">
      {fieldStatus==='loading'?<><h1>Loading the field</h1><p>Drive {attempt.drive} of 3</p></>:<>
       <h1>{fieldStatus==='kickoff-failed'?'Kickoff didn’t load':'The drive was interrupted'}</h1>
