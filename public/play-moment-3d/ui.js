@@ -12,14 +12,14 @@ export function nearFootballHotZones(position){
 }
 
 export function createBallTrackingHud(host){
- const canvas=document.createElement('canvas');
+ const canvas=host.ownerDocument?.createElement('canvas');
+ const ctx=canvas?.getContext?.('2d');
+ if(!ctx)return {draw(){}};
  canvas.setAttribute('aria-hidden','true');
  Object.assign(canvas.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none',zIndex:'1'});
  host.append(canvas);
- const ctx=canvas.getContext('2d');
  let drawn=false;
  return {draw({telemetry,project,width,height,fade=0}){
-  if(!ctx)return;
   if(!telemetry||!Number.isFinite(telemetry.groundSpeed)){
    if(drawn)ctx.clearRect(0,0,canvas.width,canvas.height);
    drawn=false;
