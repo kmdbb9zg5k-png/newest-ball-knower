@@ -23,6 +23,7 @@ function chemistrySummary(state: LegendsState) {
 }
 const sections = ['Campaign', 'My Squad', 'Packs', 'Training', 'Exchange'] as const;
 const groups = ['Offense', 'Defense', 'Special teams'] as const;
+const rushingSession = TRAINING.find(drill => drill.id === RUSH_SESSION_ID)!;
 const starterPreview = openStarter(initialLegends());
 const formation = {
   Offense: [[0, 1, 2, 3, 4], [7, 8, 9, 10], [5, 6, 22]],
@@ -43,7 +44,7 @@ function DepthPortrait({ id }: { id: string }) {
   }}/>;
 }
 type SaveStatus = 'saved' | 'unchanged' | 'unavailable';
-type Attempt = { token: string; scenario: Scenario; lineup: string[]; ghostTargetMs?: number };
+type Attempt = { token: string; scenario: Scenario; lineup: string[]; ghostTargetMs?: number; workhorseHB?: string };
 const attemptKey = (token: string) => 'bk-legends-attempt:' + token;
 const fieldUrl = (attempt: Attempt) => '/play-moment-3d-preview.html?' + new URLSearchParams({ bkLegends: attempt.token });
 
@@ -178,12 +179,21 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
     };
   }, [attempt, key]);
 
-  function launch(scenario: Scenario) {
-    const state = saveRef.current;
-    const boss = scenario.id === CAMP_BOSS.id;
-    if (!state.starterOpened || (scenario.id >= 0 && scenario.id !== state.complete) ||
-        (boss && state.complete < CAMP_BOSS_UNLOCK)) return;
+  function launch(scenario: Scenario, workhorseHB?: string) {
     try {
+      const state = workhorseHB ? loadLegends(localStorage, key) : saveRef.current;
+      if (workhorseHB) {
+        saveRef.current = state;
+        setSave(state);
+        if (state.lineup[POSITIONS.indexOf('HB')] !== workhorseHB || workhorseProgress(state, workhorseHB) >= WORKHORSE_YARDS) {
+          setAttempt(null);
+          setNotice('Your halfback or Workhorse progress changed. Review My Squad before starting the drill.');
+          return;
+        }
+      }
+      const boss = scenario.id === CAMP_BOSS.id;
+      if (!state.starterOpened || (scenario.id >= 0 && scenario.id !== state.complete) ||
+          (boss && state.complete < CAMP_BOSS_UNLOCK)) return;
       const token = crypto.randomUUID();
       sessionStorage.setItem(attemptKey(token), JSON.stringify({ scenario, squad: gameSquad(state), ghost: scenario.id === GHOST_SCENARIO.id, boss }));
       gotResult.current = false;
@@ -192,7 +202,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
       setFieldFailed(false);
       setConfirmLeave(false);
       setOutcome(null);
-      setAttempt({ token, scenario, lineup: [...state.lineup], ghostTargetMs: state.ghostBest?.elapsedMs });
+      setAttempt({ token, scenario, lineup: [...state.lineup], workhorseHB, ghostTargetMs: state.ghostBest?.elapsedMs });
     } catch {
       setNotice('The field could not start. Check that browser storage is available.');
     }
@@ -367,9 +377,12 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
           <p>Starting QB · {startingQB?.name} · {startingQB?.team}</p>
           <p>Linked receivers · {chemistrySummary(save)}</p>
         </section>}
-        {owned && selectedStarter.position === 'HB' && <p className="bkl-ghost-trait">
-          <strong>Workhorse</strong> · {workhorseStatus(save, currentCard)}
-        </p>}
+        {owned && selectedStarter.position === 'HB' && <section className="bkl-ghost-trait" aria-label="Workhorse">
+          <p><strong>Workhorse</strong> · {workhorseStatus(save, currentCard)}</p>
+          {workhorseProgress(save, currentCard) < WORKHORSE_YARDS && <button type="button" onClick={() => launch(rushingSession, currentCard)}>
+            Play Rushing Session
+          </button>}
+        </section>}
         {owned && selectedStarter.position === 'WR' && <p className="bkl-ghost-trait">
           <strong>Clutch Receiver</strong> · {receiverWins === GHOST_TRAIT_WINS
             ? `+${GHOST_TRAIT_BONUS} catching in BK Legends, up to 97`
@@ -559,10 +572,10 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
         })}
         {notice && <p className="bkl-notice" role="status">{notice}</p>}
         {outcome.saveStatus === 'unavailable' && <button className="bkl-gold" onClick={retryResultSave}>Retry saving result</button>}
-        {(ghostAttempt || !outcome.passed) && outcome.saveStatus !== 'unavailable' && <button onClick={() => launch(attempt.scenario)}>{ghostAttempt && outcome.passed ? 'Play again' : 'Try again'}</button>}
+        {(ghostAttempt || !outcome.passed) && outcome.saveStatus !== 'unavailable' && <button onClick={() => launch(attempt.scenario, attempt.workhorseHB)}>{ghostAttempt && outcome.passed ? 'Play again' : 'Try again'}</button>}
         {nextAfterWin && <button className="bkl-gold" onClick={() => launch(nextAfterWin)}>Play next · {nextAfterWin.title}</button>}
         <button className={nextAfterWin ? undefined : 'bkl-gold'} onClick={requestLeave}>Back to BK Legends</button>
-      </div> : fieldFailed ? <div className="bkl-field-result"><h2>The field couldn’t load</h2><button className="bkl-gold" onClick={() => launch(attempt.scenario)}>Try again</button></div>
+      </div> : fieldFailed ? <div className="bkl-field-result"><h2>The field couldn’t load</h2>{notice && <p role="status">{notice}</p>}<button className="bkl-gold" onClick={() => launch(attempt.scenario, attempt.workhorseHB)}>Try again</button></div>
         : <iframe key={attempt.token} ref={field} inert={confirmLeave} title="BK Legends 3D football field" src={fieldUrl(attempt)} allow="fullscreen; autoplay"/>}
       {confirmLeave && <dialog className="bkl-leave" ref={leaveDialog} aria-labelledby="bkl-leave-title" aria-describedby="bkl-leave-description"
         onCancel={event => { event.preventDefault(); event.stopPropagation(); setConfirmLeave(false); }}>
