@@ -392,10 +392,21 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
           <h2>Choose your player</h2>
           <div className="bkl-pack-player-grid">{save.pack.choices.map(id => {
             const card = CARD_BY_ID.get(id)!;
+            const claimed = claimPack(save, id);
+            const overall = playerOverall(claimed, id);
+            const copies = claimed.owned[id].copies;
+            const previousOverall = save.owned[id] && playerOverall(save, id);
             return <article className="bkl-pack-choice" key={id}>
               <DepthPortrait id={id}/>
-              <strong>{card.overall} OVR</strong><h3>{card.name}</h3>
-              <button type="button" onClick={() => change(state => claimPack(state, id), 'Player added to your collection.')}>Claim</button>
+              <strong>{previousOverall !== undefined && previousOverall < overall ? `${previousOverall} → ` : ''}{overall} OVR</strong>
+              <h3>{card.name}</h3>
+              <p>{copies === 1 ? 'New player' : `Copy ${copies} · +1 spare`}</p>
+              <button type="button" aria-label={'Claim ' + card.name} onClick={() => {
+                if (change(state => claimPack(state, id)) !== 'saved') return;
+                const saved = saveRef.current;
+                const total = saved.owned[id].copies;
+                setNotice(`${card.name} claimed at ${playerOverall(saved, id)} OVR. ${total === 1 ? 'New to your collection.' : `${total} copies owned.`}`);
+              }}>Claim</button>
             </article>;
           })}</div>
         </section> : save.pack && pendingTier && <>
