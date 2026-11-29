@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   CAMP_BOSS, CAMP_BOSS_REWARDS, CAMPAIGN, CARD_BY_ID, CHAPTERS, FIRST_CLEAR_COINS, GHOST_SCENARIO, PACK_POSITIONS, POSITIONS, TRAINING, boostPack, buyPack, chapterChoices, claimBossReward, claimChapter,
   claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, exchangeCost, gameSquad, initialLegends, isLegendsResult, linkedReceivers, openStarter,
-  ghostTraitWins, loadLegends, packOptionCount, packTier, playerOverall, recordClear, revealPack, swapIncompletePack, trainCard, trainingCost, trainingOffer, type LegendsResult,
+  ghostTraitWins, loadLegends, packOptionCount, packTier, playerOverall, recordClear, revealPack, swapIncompletePack, trainCard, trainingCost, trainingOffer, workhorseProgress, type LegendsResult,
 } from '../bkLegends';
 import { finishLegendsGhost, readLegendsField, setLegendsStart } from '../public/play-moment-3d/legends-field.js';
 import { fullCpuPlay, fullCpuResult, fullSession } from '../public/play-moment-3d/five-minute.js';
@@ -157,6 +157,30 @@ assert.equal(recordClear(state, CAMPAIGN[0], { ...passing, homeScore: 17 }, stat
 assert.equal(cleared(CAMPAIGN[30], { ...passing, awayScore: 22 }), false);
 assert.equal(cleared(CAMPAIGN[1], { ...passing, passYards: 0 }), false);
 assert.equal(cleared(CAMPAIGN[0], { ...passing, plays: 0 }), false);
+
+// Workhorse tracks one team's best winning Rushing Session with this HB starting.
+const hb = state.lineup[6];
+const rushingSession = TRAINING[1];
+const partialRun = { ...passing, rushYards: 23 };
+const partial = recordClear(state, rushingSession, partialRun, state.lineup);
+assert.equal(workhorseProgress(state, hb), 0);
+assert.equal(workhorseProgress(partial, hb), 23);
+assert.equal(workhorseProgress(recordClear(partial, rushingSession, partialRun, state.lineup), hb), 23);
+assert.equal(recordClear(partial, rushingSession, { ...passing, homeScore: 17 }, state.lineup), partial);
+assert.equal(workhorseProgress(recordClear(partial, TRAINING[0], passing, state.lineup), hb), 23);
+const replacement = [...CARD_BY_ID.values()].find(card => card.position === 'HB' && card.id !== hb)!.id;
+const changedHB = equip({ ...partial, owned: { ...partial.owned, [replacement]: { copies: 1, clears: 0, level: 0 } } }, 6, replacement);
+const finished = recordClear(changedHB, rushingSession, passing, state.lineup);
+assert.equal(workhorseProgress(finished, hb), 40);
+assert.equal(workhorseProgress(finished, replacement), 0);
+const restoredHB = equip(finished, 6, hb);
+const oldHB = gameSquad(state).lineup[6];
+const newHB = gameSquad(restoredHB).lineup[6];
+assert.deepEqual(newHB, { ...oldHB, attributes: { ...oldHB.attributes, rushing: Math.min(97, oldHB.attributes.rushing + 2) } });
+assert.equal(finished.training, partial.training + 100);
+assert.equal(finished.complete, state.complete);
+assert.equal(finished.coins, state.coins);
+assert.equal(workhorseProgress(loadLegends({ getItem: () => JSON.stringify(finished) }, 'test'), hb), 40);
 
 const first = recordClear(state, CAMPAIGN[0], passing, state.lineup);
 assert.equal(first.coins, 1000);

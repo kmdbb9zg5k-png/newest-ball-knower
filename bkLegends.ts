@@ -65,9 +65,12 @@ export const CAMPAIGN: Scenario[] = chapterTitles.flatMap((titles, chapter) => t
     defending, timeouts: chapter === 4 && index === 1 ? 0 : rules.timeouts };
 }));
 
+export const RUSH_SESSION_ID = -2;
+export const WORKHORSE_YARDS = 40;
+export const WORKHORSE_BONUS = 2;
 export const TRAINING: Scenario[] = [
   { ...CAMPAIGN[1], id: -1, title: 'Passing Session', target: 20 },
-  { ...CAMPAIGN[2], id: -2, title: 'Rushing Session', target: 20 },
+  { ...CAMPAIGN[2], id: RUSH_SESSION_ID, title: 'Rushing Session', target: 20 },
   { ...CAMPAIGN[30], id: -3, title: 'Goal Line Practice' },
 ];
 export const GHOST_SCENARIO: Scenario = {
@@ -97,7 +100,7 @@ export function opponentName(scenario: Scenario) {
   return MINI_TEAMS.find(team => team.abbr === scenario.opponent)?.name ?? 'BK Rivals';
 }
 
-type OwnedCard = { copies: number; level: number; clears: number; starter?: boolean; ghostWins?: number };
+type OwnedCard = { copies: number; level: number; clears: number; starter?: boolean; ghostWins?: number; rushDrillBest?: number };
 type Pack = { position: Position; premium: boolean; tier?: PackTier; choices?: string[]; restored?: boolean };
 export type LegendsState = {
   version: 1; coins: number; training: number; complete: number;
@@ -155,7 +158,7 @@ function restoreUnplayedStarterOrigins(state: LegendsState) {
   const originalGrant = starterIds.every((id, index) => {
     const card = state.owned[id];
     return state.lineup[index] === id && card?.copies === 1 &&
-      card.level === 0 && card.clears === 0 && card.starter === undefined && card.ghostWins === undefined;
+      card.level === 0 && card.clears === 0 && card.starter === undefined && card.ghostWins === undefined && card.rushDrillBest === undefined;
   });
   if (originalGrant) {
     for (const id of starterIds) state.owned[id].starter = true;
@@ -199,6 +202,11 @@ export function linkedReceivers(state: LegendsState) {
     return POSITIONS[index] === 'WR' && receiver?.position === 'WR' && receiver.team === quarterback.team;
   });
 }
+export function workhorseProgress(state: LegendsState, id: string) {
+  const yards = state.owned[id]?.rushDrillBest;
+  return CARD_BY_ID.get(id)?.position === 'HB' && typeof yards === 'number' && Number.isSafeInteger(yards)
+    ? Math.max(0, Math.min(WORKHORSE_YARDS, yards)) : 0;
+}
 export function gameSquad(state: LegendsState) {
   const linked = linkedReceivers(state);
   const players = state.lineup.map(id => {
@@ -206,6 +214,9 @@ export function gameSquad(state: LegendsState) {
     const boost = playerOverall(state, id) - card.overall;
     const attributes = Object.fromEntries(Object.entries(card.attributes).filter((entry): entry is [string, number] => typeof entry[1] === 'number')
       .map(([key, rating]) => [key, Math.min(97, rating + boost)]));
+    if (card.position === 'HB' && workhorseProgress(state, id) === WORKHORSE_YARDS) {
+      attributes.rushing = Math.min(97, attributes.rushing + WORKHORSE_BONUS);
+    }
     if (linked.includes(id)) attributes.receiving = Math.min(97, attributes.receiving + PASSING_CHEMISTRY_BONUS);
     if (ghostTraitWins(state, id) === GHOST_TRAIT_WINS && typeof attributes.receiving === 'number') {
       attributes.receiving = Math.min(97, attributes.receiving + GHOST_TRAIT_BONUS);
@@ -241,6 +252,13 @@ export function recordClear(state: LegendsState, scenario: Scenario, result: Leg
   const owned = { ...state.owned };
   for (const id of new Set(playedLineup)) {
     if (owned[id]?.level === 1) owned[id] = { ...owned[id], clears: Math.min(3, owned[id].clears + 1) };
+  }
+  if (scenario.id === RUSH_SESSION_ID) {
+    const hb = playedLineup[POSITIONS.indexOf('HB')];
+    const progress = Math.min(WORKHORSE_YARDS, result.rushYards);
+    if (owned[hb] && CARD_BY_ID.get(hb)?.position === 'HB' && progress > workhorseProgress(state, hb)) {
+      owned[hb] = { ...owned[hb], rushDrillBest: progress };
+    }
   }
   return scenario.id >= 0
     ? { ...state, complete: state.complete + 1, coins: state.coins + FIRST_CLEAR_COINS, owned }
