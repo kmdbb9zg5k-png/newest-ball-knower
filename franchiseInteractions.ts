@@ -1,5 +1,6 @@
 import type { InjuryEvent, PlayerLine } from './soloSeasonEngine';
 import type { Player, TeamRatings } from './types';
+import { advanceCoaching, coachRatings, recordCoachGame, type CoachingState } from './franchiseCoaching';
 
 export type FranchiseScenarioKind = 'playing_time' | 'breakout' | 'mentor' | 'trust_repair' | 'leadership' | 'media_pressure' | 'recovery' | 'trade_demand';
 export type UpgradeFocus = 'physical' | 'awareness' | 'position';
@@ -54,6 +55,7 @@ export type FranchiseInteractionState = {
   followUps?: FranchiseFollowUp[];
   resolvedWeeks?: string[];
   tradeRequests?: Record<string, FranchiseTradeRequest>;
+  coaching?: CoachingState;
 };
 
 const TRACKED_POSITIONS = new Set(['QB', 'RB', 'FB', 'WR', 'TE', 'EDGE', 'DT', 'DE', 'NT', 'LB', 'CB', 'S', 'FS', 'SS', 'K', 'P']);
@@ -103,6 +105,7 @@ export function syncFranchiseInteractions(state: FranchiseInteractionState, rost
   return {
     ...state,
     development,
+    coaching: state.coaching ? advanceCoaching(state.coaching, state.season ?? 2026) : undefined,
     tradeRequests: Object.fromEntries(Object.entries(state.tradeRequests ?? {}).filter(([id, request]) => ids.has(id) && request?.playerId === id && Number.isInteger(request.openedSeason) && Number.isInteger(request.openedWeek) && Number.isSafeInteger(request.weeksOpen) && request.weeksOpen >= 0 && ['requested', 'practice_holdout'].includes(request.status))),
     season: Number.isInteger(state.season) ? state.season : 2026,
     relationships: Object.fromEntries(roster.map(player => [player.id, relationshipFor(player, state.relationships?.[player.id])])),
@@ -116,7 +119,7 @@ export function syncFranchiseInteractions(state: FranchiseInteractionState, rost
 /** Keep trust, development and the ledger when the schedule rolls over. */
 export function advanceFranchiseInteractionSeason(state: FranchiseInteractionState, roster: Player[], year: number, focusPlayerId?: string) {
   const next = syncFranchiseInteractions(state, roster);
-  return ensureFranchiseWeek({ ...next, season: year, pendingScenario: null, promises: [], decisions: [], followUps: next.followUps?.map(item => ({ ...item, dueWeek: 1 })) }, roster, 1, focusPlayerId);
+  return ensureFranchiseWeek({ ...next, season: year, coaching: next.coaching ? advanceCoaching(next.coaching, year) : undefined, pendingScenario: null, promises: [], decisions: [], followUps: next.followUps?.map(item => ({ ...item, dueWeek: 1 })) }, roster, 1, focusPlayerId);
 }
 
 export function franchiseWeeklyBriefing(state: FranchiseInteractionState, roster: Player[]) {
@@ -146,13 +149,13 @@ export function ratingsWithFranchiseMorale(ratings: TeamRatings, state: Franchis
   // A practice holdout disrupts preparation, not game-day eligibility.
   const holdouts = roster.filter(player => state.tradeRequests?.[player.id]?.status === 'practice_holdout').length;
   const modifier = franchiseMoraleModifier(state, roster) - Math.min(2, holdouts);
-  if (!modifier) return ratings;
+  if (!modifier) return coachRatings(ratings, state.coaching);
   const adjusted = { ...ratings };
   const keys: Array<keyof Pick<TeamRatings, 'overall' | 'offense' | 'defense' | 'passing' | 'rushing' | 'passProtection' | 'runBlocking' | 'passRush' | 'runDefense' | 'coverage'>> = [
     'overall', 'offense', 'defense', 'passing', 'rushing', 'passProtection', 'runBlocking', 'passRush', 'runDefense', 'coverage',
   ];
   for (const key of keys) adjusted[key] = clamp(adjusted[key] + modifier);
-  return adjusted;
+  return coachRatings(adjusted, state.coaching);
 }
 
 function goalFor(player: Player, lighter = false): FranchiseGoal {
@@ -345,7 +348,7 @@ export function resolveFranchiseWeek(state: FranchiseInteractionState, roster: P
   let next = syncFranchiseInteractions(state, roster);
   const resolutionKey = `${next.season}:${week}`;
   if (next.resolvedWeeks!.includes(resolutionKey)) return { state: next, roster };
-  next = { ...next, resolvedWeeks: [...next.resolvedWeeks!, resolutionKey].slice(-90) };
+  next = { ...next, coaching: recordCoachGame(next.coaching, won), resolvedWeeks: [...next.resolvedWeeks!, resolutionKey].slice(-90) };
   let nextRoster = [...roster];
   const beforePoints = Object.values(next.development).reduce((sum, item) => sum + item.upgradePoints, 0);
   const lineById = new Map(lines.map(line => [line.playerId, line]));
