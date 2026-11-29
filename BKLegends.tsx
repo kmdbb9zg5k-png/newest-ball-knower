@@ -6,7 +6,7 @@ import {
   PACK_POSITIONS, PACK_TIERS, PACK_TIER_IDS, POSITIONS, PREMIUM_PRICE, TRAINING,
   boostPack, buyPack, chapterChoices, claimBossReward, claimChapter, claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, ghostTraitWins,
   gameSquad, goalText, initialLegends, isLegendsResult, loadLegends, openStarter, opponentName, packOptionCount, packTier, playerOverall, recordClear,
-  revealPack, squadOverall, trainCard, trainingCost, type LegendsResult, type LegendsState, type PackTier, type Position, type Scenario,
+  revealPack, squadOverall, swapIncompletePack, trainCard, trainingCost, type LegendsResult, type LegendsState, type PackTier, type Position, type Scenario,
 } from './bkLegends';
 import './bkLegends.css';
 
@@ -187,6 +187,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
   const offer = PACK_TIERS[selectedTier];
   const available = packOptionCount(position, selectedTier) >= 3;
   const pendingTier = save.pack ? packTier(save.pack) : null;
+  const choiceCount = save.pack?.choices?.length ?? 3;
   const priceLabel = (tier: PackTier) => payment === 'coins'
     ? format.format(PACK_TIERS[tier].coins) + ' BK Coins'
     : usd.format(PACK_TIERS[tier].usdCents / 100);
@@ -354,7 +355,7 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
         <header className="bkl-pack-heading">
           <p className="bkl-kicker"><Gift aria-hidden="true"/> BK Legends</p>
           <h1>{pendingTier ? 'Player Packs' : 'Choose Your Pack'}</h1>
-          <p>{save.pack?.position ?? position} only · Pick 1 of 3 players</p>
+          <p>{save.pack?.position ?? position} only · {choiceCount === 0 ? 'No players available' : choiceCount === 1 ? '1 player available' : `Pick 1 of ${choiceCount} players`}</p>
         </header>
         {!save.pack && <>
           <div className="bkl-tabs bkl-pack-positions" aria-label="Pack positions">
@@ -389,7 +390,8 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
           </>}
         </>}
         {save.pack?.choices ? <section className="bkl-pack-reveal" aria-label="Choose your player">
-          <h2>Choose your player</h2>
+          <h2>{save.pack.choices.length ? 'Choose your player' : 'Choose a replacement pack'}</h2>
+          {save.pack.restored && <p>Some original pack choices are no longer available. Your pack has been updated at no charge.</p>}
           <div className="bkl-pack-player-grid">{save.pack.choices.map(id => {
             const card = CARD_BY_ID.get(id)!;
             const claimed = claimPack(save, id);
@@ -409,6 +411,14 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
               }}>Claim</button>
             </article>;
           })}</div>
+          {save.pack.restored && save.pack.choices.length < 3 && pendingTier && <div>
+            <p>Exchange this pack for a sealed {PACK_TIERS[pendingTier].label} pack at another position for free.</p>
+            <div className="bkl-tabs bkl-pack-positions" role="group" aria-label="Replacement pack positions">
+              {PACK_POSITIONS.filter(item => item !== save.pack!.position && packOptionCount(item, pendingTier) >= 3)
+                .map(item => <button key={item} type="button" aria-label={'Exchange for ' + item + ' pack'}
+                  onClick={() => change(state => swapIncompletePack(state, item), 'Replacement pack ready to open.')}>{item}</button>)}
+            </div>
+          </div>}
         </section> : save.pack && pendingTier && <>
           <img className="bkl-pack-sealed" src={'/images/bk-legends-pack-' + pendingTier + '.webp'} alt="" width={240} height={400}/>
           <h2>{save.pack.position} {PACK_TIERS[pendingTier].label} Pack</h2>

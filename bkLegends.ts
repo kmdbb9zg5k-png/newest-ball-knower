@@ -98,7 +98,7 @@ export function opponentName(scenario: Scenario) {
 }
 
 type OwnedCard = { copies: number; level: number; clears: number; starter?: boolean; ghostWins?: number };
-type Pack = { position: Position; premium: boolean; tier?: PackTier; choices?: string[] };
+type Pack = { position: Position; premium: boolean; tier?: PackTier; choices?: string[]; restored?: boolean };
 export type LegendsState = {
   version: 1; coins: number; training: number; complete: number;
   owned: Record<string, OwnedCard>; lineup: string[]; chapterClaims: number[];
@@ -138,6 +138,7 @@ export function loadLegends(storage: Pick<Storage, 'getItem'>, key: string): Leg
       state.owned && Array.isArray(state.chapterClaims) && Array.isArray(state.lineup) &&
       (state.starterOpened ? state.lineup.length === POSITIONS.length && state.lineup.every((id, index) => state.owned[id] && CARD_BY_ID.get(id)?.position === POSITIONS[index]) : state.lineup.length === 0)) {
       restoreUnplayedStarterOrigins(state);
+      if (state.pack) state.pack = restorePackChoices(state.pack);
       if (state.ghostBest && !validGhostDrive(state.ghostBest)) delete state.ghostBest;
       return state;
     }
@@ -274,9 +275,43 @@ export function trainCard(state: LegendsState, id: string) {
   return { ...state, training: state.training - cost, owned: { ...state.owned, [id]: { ...card, level: card.level + 1 } } };
 }
 export function packFloor(premium: boolean) { return PACK_TIERS[premium ? 'elite' : 'good'].floor; }
-export function packTier(pack: Pack): PackTier { return pack.tier ?? (pack.premium ? 'elite' : 'good'); }
+export function packTier(pack: Pack): PackTier {
+  return pack.tier && PACK_TIER_IDS.includes(pack.tier) ? pack.tier : (pack.premium ? 'elite' : 'good');
+}
 function packPool(position: Position, tier: PackTier) {
   return cards.filter(card => card.position === position && card.overall >= PACK_TIERS[tier].floor).sort(cardOrder);
+}
+function restorePackChoices(pack: Pack): Pack {
+  if (pack.choices == null) return pack;
+  const offered = Array.isArray(pack.choices) ? pack.choices : [];
+  const retained = new Set<string>();
+  const slots = Array.from({ length: 3 }, (_, index) => {
+    const id = offered[index];
+    if (!CARD_BY_ID.has(id) || retained.has(id)) return undefined;
+    retained.add(id);
+    return id;
+  });
+  if (offered.length === 3 && retained.size === 3) return pack;
+
+  // Reserve every surviving offer before replacing retired cards. The saved
+  // IDs seed each replacement so reloading or retrying a claim cannot reroll it.
+  const pool = packPool(pack.position, packTier(pack)).filter(card => !retained.has(card.id));
+  const choices = slots.flatMap((id, index) => {
+    if (id) return [id];
+    if (!pool.length) return [];
+    const seed = typeof offered[index] === 'string' ? offered[index] : String(index);
+    let hash = index;
+    for (const char of seed) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+    return [pool.splice(hash % pool.length, 1)[0].id];
+  });
+  return { ...pack, choices, restored: true };
+}
+export function swapIncompletePack(state: LegendsState, position: Position): LegendsState {
+  const pack = state.pack;
+  if (!pack?.restored || !pack.choices || pack.choices.length >= 3 ||
+      !PACK_POSITIONS.includes(position) || position === pack.position ||
+      packOptionCount(position, packTier(pack)) < 3) return state;
+  return { ...state, pack: { position, premium: pack.premium, tier: packTier(pack) } };
 }
 export function packOptionCount(position: Position, tier: PackTier) {
   return packPool(position, tier).length;
@@ -300,7 +335,7 @@ export function revealPack(state: LegendsState, random = Math.random) {
   return { ...state, pack: { ...state.pack, choices } };
 }
 export function claimPack(state: LegendsState, id: string) {
-  return state.pack?.choices?.includes(id) ? addCard({ ...state, pack: undefined }, id) : state;
+  return CARD_BY_ID.has(id) && state.pack?.choices?.includes(id) ? addCard({ ...state, pack: undefined }, id) : state;
 }
 export function chapterChoices(chapter: number) {
   const positions = ['QB','HB','WR','TE','EDGE','LB','CB','S','K'] as const;
