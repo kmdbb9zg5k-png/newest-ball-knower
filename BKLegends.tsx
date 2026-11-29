@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Coins, Dumbbell, Gift, Lock, Shield, Trophy, X } from 'lucide-react';
 import {
-  CAMPAIGN, CARD_BY_ID, CHAPTERS, FIRST_CLEAR_COINS, GHOST_SCENARIO, GHOST_TRAIT_BONUS, GHOST_TRAIT_WINS, GHOST_TRAIT_YARDS,
+  BOSS_REWARD_BONUS, CAMP_BOSS, CAMP_BOSS_REWARDS, CAMP_BOSS_UNLOCK, CAMPAIGN, CARD_BY_ID, CHAPTERS, FIRST_CLEAR_COINS,
+  GHOST_SCENARIO, GHOST_TRAIT_BONUS, GHOST_TRAIT_WINS, GHOST_TRAIT_YARDS,
   PACK_POSITIONS, PACK_TIERS, PACK_TIER_IDS, POSITIONS, PREMIUM_PRICE, TRAINING,
-  boostPack, buyPack, chapterChoices, claimChapter, claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, ghostTraitWins,
+  boostPack, buyPack, chapterChoices, claimBossReward, claimChapter, claimPack, cleared, duplicates, equip, exchangeCard, exchangeCardId, ghostTraitWins,
   gameSquad, goalText, initialLegends, isLegendsResult, loadLegends, openStarter, opponentName, packOptionCount, packTier, playerOverall, recordClear,
   revealPack, squadOverall, trainCard, trainingCost, type LegendsResult, type LegendsState, type PackTier, type Position, type Scenario,
 } from './bkLegends';
@@ -123,10 +124,12 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
 
   function launch(scenario: Scenario) {
     const state = saveRef.current;
-    if (!state.starterOpened || (scenario.id >= 0 && scenario.id !== state.complete)) return;
+    const boss = scenario.id === CAMP_BOSS.id;
+    if (!state.starterOpened || (scenario.id >= 0 && scenario.id !== state.complete) ||
+        (boss && state.complete < CAMP_BOSS_UNLOCK)) return;
     try {
       const token = crypto.randomUUID();
-      sessionStorage.setItem(attemptKey(token), JSON.stringify({ scenario, squad: gameSquad(state), ghost: scenario.id === GHOST_SCENARIO.id }));
+      sessionStorage.setItem(attemptKey(token), JSON.stringify({ scenario, squad: gameSquad(state), ghost: scenario.id === GHOST_SCENARIO.id, boss }));
       gotResult.current = false;
       setFieldFailed(false);
       setOutcome(null);
@@ -148,6 +151,8 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
   const owned = save.owned[currentCard];
   const receiverWins = ghostTraitWins(save, currentCard);
   const ghostAttempt = attempt?.scenario.id === GHOST_SCENARIO.id;
+  const bossAttempt = attempt?.scenario.id === CAMP_BOSS.id;
+  const bossReward = CAMP_BOSS_REWARDS.find(reward => reward.id === save.bossReward);
   const cost = currentCard ? trainingCost(save, currentCard) : null;
   const candidateIds = Object.keys(save.owned).filter(id => CARD_BY_ID.get(id)?.position === POSITIONS[slot])
     .sort((a, b) => playerOverall(save, b) - playerOverall(save, a) || a.localeCompare(b));
@@ -195,6 +200,32 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
           <strong className="bkl-prize"><Coins aria-hidden="true"/> {format.format(FIRST_CLEAR_COINS)} BK Coins <small>First clear</small></strong>
           <button className="bkl-gold" onClick={() => launch(next)}>Play challenge <ArrowRight aria-hidden="true"/></button>
         </section> : <section className="bkl-panel"><h2><Trophy aria-hidden="true"/> Road to Legend complete</h2>{save.legacyClaimed ? <p>Legacy Pack claimed.</p> : chapterReward(CHAPTERS.length)}</section>}
+        <section className="bkl-panel bkl-boss" aria-labelledby="bkl-boss-heading">
+          <p className="bkl-kicker"><Trophy aria-hidden="true"/> Training Camp Boss</p>
+          <h2 id="bkl-boss-heading">{CAMP_BOSS.title}</h2>
+          <p>{opponentName(CAMP_BOSS)} mixes six-man rushes with coverage drops.</p>
+          <p>Down {CAMP_BOSS.awayScore}–{CAMP_BOSS.score} · {CAMP_BOSS.clock}s · Opponent’s {100 - CAMP_BOSS.ball} · One timeout</p>
+          {save.complete < CAMP_BOSS_UNLOCK ? <p><Lock size={16} aria-hidden="true"/> Finish Training Camp to unlock.</p> : <>
+            <p>Try Quick Slants against pressure. If the linebackers drop, check the intermediate routes before throwing to the back.</p>
+            {bossReward ? <p><strong>{CARD_BY_ID.get(bossReward.id)?.name}</strong> earned the Summit specialist bonus.</p> : save.bossCleared ? <>
+              <h3>Choose your boss reward</h3>
+              <div className="bkl-boss-options">{CAMP_BOSS_REWARDS.map(reward => {
+                const card = CARD_BY_ID.get(reward.id)!;
+                return <article key={reward.id}>
+                  <p className="bkl-kicker">{reward.label}</p>
+                  <h4>{card.name}</h4>
+                  <p>{card.position} · {card.overall} OVR · +{BOSS_REWARD_BONUS} {reward.stat}, up to 97</p>
+                  <button type="button" onClick={() => change(state => claimBossReward(state, reward.id), 'Boss reward claimed. Equip the player in My Squad.')}>
+                    Claim {card.name}
+                  </button>
+                </article>;
+              })}</div>
+            </> : <p>Win the drive and choose one specialist for your squad.</p>}
+            <button className="bkl-gold" type="button" onClick={() => launch(CAMP_BOSS)}>
+              {save.bossCleared ? 'Replay Summit Blitz' : 'Play Summit Blitz'} <ArrowRight aria-hidden="true"/>
+            </button>
+          </>}
+        </section>
         <section className="bkl-panel bkl-ghost" aria-labelledby="bkl-ghost-heading">
           <h2 id="bkl-ghost-heading">Ghost Drive</h2>
           <p>Down 21–17 with 55 seconds left. Start at the opponent’s 25 and score on one drive.</p>
@@ -256,6 +287,9 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
           <strong>Clutch Receiver</strong> · {receiverWins === GHOST_TRAIT_WINS
             ? `+${GHOST_TRAIT_BONUS} catching in BK Legends, up to 97`
             : `${receiverWins}/${GHOST_TRAIT_WINS} qualifying Ghost Drive wins`}
+        </p>}
+        {owned && bossReward?.id === currentCard && <p className="bkl-ghost-trait">
+          <strong>Summit specialist</strong> · +{BOSS_REWARD_BONUS} {bossReward.stat}, up to 97
         </p>}
         {!save.starterOpened && <button className="bkl-gold" onClick={() => change(openStarter, 'Your starting lineup is ready.')}>Open free Starter Pack <ArrowRight aria-hidden="true"/></button>}
         {owned && <div className="bkl-upgrade">
@@ -370,7 +404,10 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
           {outcome.receiverProgress?.map(({ id, wins }) => <strong key={id}>{CARD_BY_ID.get(id)?.name}
             {wins === GHOST_TRAIT_WINS ? ' earned Clutch Receiver.' : ` · Clutch Receiver ${wins}/${GHOST_TRAIT_WINS}`}</strong>)}
           {!outcome.passed && <p>{goalText(attempt.scenario)}</p>}
-        </> : outcome.persisted ? <strong>{attempt.scenario.id < 0 ? '+100 Training Points' : '+1,000 BK Coins'}</strong> : outcome.passed ? <p>This attempt did not add a reward. Check your campaign progress and device storage.</p> : <p>{goalText(attempt.scenario)}</p>}
+        </> : bossAttempt ? <p>{outcome.passed
+          ? save.bossReward ? 'Boss reward already claimed.' : save.bossCleared ? 'Boss beaten. Choose your specialist in Campaign.' : 'The win could not be saved.'
+          : goalText(attempt.scenario)}</p>
+          : outcome.persisted ? <strong>{attempt.scenario.id < 0 ? '+100 Training Points' : '+1,000 BK Coins'}</strong> : outcome.passed ? <p>This attempt did not add a reward. Check your campaign progress and device storage.</p> : <p>{goalText(attempt.scenario)}</p>}
         {outcome.persisted && attempt.scenario.id % 10 === 9 && <p>
           {attempt.scenario.id === CAMPAIGN.length - 1 ? 'Chapter Pack and Legacy Pack unlocked.' : 'Chapter Pack unlocked.'}
         </p>}

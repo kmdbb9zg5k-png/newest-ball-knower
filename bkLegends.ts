@@ -76,9 +76,19 @@ export const GHOST_SCENARIO: Scenario = {
 export const GHOST_TRAIT_WINS = 2;
 export const GHOST_TRAIT_YARDS = 10;
 export const GHOST_TRAIT_BONUS = 3;
+export const CAMP_BOSS: Scenario = {
+  ...GHOST_SCENARIO, id: -5, title: 'Summit Blitz', opponent: 'SLC', ball: 70, clock: 70,
+};
+export const CAMP_BOSS_UNLOCK = 10;
+export const BOSS_REWARD_BONUS = 4;
+export const CAMP_BOSS_REWARDS = [
+  { id: 'solo-chs-09', skill: 'receiving', label: 'Quick-game receiver', stat: 'Catching' },
+  { id: 'solo-clb-17', skill: 'passBlocking', label: 'Pocket protector', stat: 'Pass protection' },
+  { id: 'solo-dsm-04', skill: 'receiving', label: 'Receiving back', stat: 'Catching' },
+] as const;
 
 export function goalText(scenario: Scenario) {
-  if (scenario.id === GHOST_SCENARIO.id) return 'Score the winning touchdown on this drive.';
+  if (scenario.id === GHOST_SCENARIO.id || scenario.id === CAMP_BOSS.id) return 'Score the winning touchdown on this drive.';
   if (scenario.goal === 'shutout') return 'Protect your lead without giving up any points.';
   if (scenario.goal === 'pass' || scenario.goal === 'rush') return `Win with at least ${scenario.target} ${scenario.goal === 'pass' ? 'passing' : 'rushing'} yards.`;
   return 'Finish ahead when the clock runs out.';
@@ -93,6 +103,7 @@ export type LegendsState = {
   version: 1; coins: number; training: number; complete: number;
   owned: Record<string, OwnedCard>; lineup: string[]; chapterClaims: number[];
   starterOpened: boolean; legacyClaimed: boolean; pack?: Pack; ghostBest?: GhostDrive;
+  bossCleared?: boolean; bossReward?: string;
 };
 type GhostDrive = { elapsedMs: number; plays: number; steps: { reason: string; gain: number | null; elapsedMs: number }[] };
 type GhostResult = { drive: GhostDrive; receivers: { id: string; yards: number }[] };
@@ -166,6 +177,12 @@ export function gameSquad(state: LegendsState) {
     if (ghostTraitWins(state, id) === GHOST_TRAIT_WINS && typeof attributes.receiving === 'number') {
       attributes.receiving = Math.min(97, attributes.receiving + GHOST_TRAIT_BONUS);
     }
+    const bossReward = state.bossReward === id && CAMP_BOSS_REWARDS.find(reward => reward.id === id);
+    if (bossReward) {
+      const boosted = Math.min(97, attributes[bossReward.skill] + BOSS_REWARD_BONUS);
+      if (bossReward.skill === 'passBlocking') attributes.passProtection = boosted;
+      else attributes.receiving = boosted;
+    }
     return { id: card.id, name: card.name, lastName: card.lastName, number: card.number,
       overall: playerOverall(state, id), attributes, ...('speed' in card && typeof card.speed === 'number' ? { speed: Math.min(97, card.speed + boost) } : {}) };
   });
@@ -183,6 +200,10 @@ export function cleared(scenario: Scenario, result: LegendsResult) {
 }
 export function recordClear(state: LegendsState, scenario: Scenario, result: LegendsResult, playedLineup: readonly string[]) {
   if (scenario.id === GHOST_SCENARIO.id) return recordGhostClear(state, result, playedLineup);
+  if (scenario.id === CAMP_BOSS.id) {
+    return state.starterOpened && !state.bossCleared && state.complete >= CAMP_BOSS_UNLOCK && cleared(CAMP_BOSS, result) &&
+      result.homeScore === CAMP_BOSS.score + 6 && result.awayScore === CAMP_BOSS.awayScore ? { ...state, bossCleared: true } : state;
+  }
   if (!state.starterOpened || !cleared(scenario, result) || (scenario.id >= 0 && scenario.id !== state.complete)) return state;
   const owned = { ...state.owned };
   for (const id of new Set(playedLineup)) {
@@ -191,6 +212,12 @@ export function recordClear(state: LegendsState, scenario: Scenario, result: Leg
   return scenario.id >= 0
     ? { ...state, complete: state.complete + 1, coins: state.coins + FIRST_CLEAR_COINS, owned }
     : { ...state, training: state.training + 100, owned };
+}
+export function claimBossReward(state: LegendsState, id: string) {
+  if (!state.starterOpened || state.complete < CAMP_BOSS_UNLOCK || !state.bossCleared || state.bossReward ||
+      !CAMP_BOSS_REWARDS.some(reward => reward.id === id)) return state;
+  const next = { ...state, bossReward: id };
+  return state.owned[id] ? next : addCard(next, id);
 }
 export function ghostTraitWins(state: LegendsState, id: string) {
   const wins = state.owned[id]?.ghostWins;
