@@ -22,10 +22,16 @@ export function franchiseContractYear(year: number, week: number) {
   return week > 17 ? year + 1 : year;
 }
 
+export function franchiseContractThroughYear(player: Player): number | undefined {
+  const signed = player.franchiseContract?.throughYear;
+  const drafted = player.franchiseRookie?.year;
+  if (!Number.isInteger(signed) && !Number.isInteger(drafted)) return;
+  return Math.max(Number.isInteger(signed) ? signed! : 0, Number.isInteger(drafted) ? drafted! + 2 : 0);
+}
+
 export function franchiseContractIsOpen(player: Player, year: number) {
   return Number.isFinite(player.salary) && player.salary >= 0
-    && !(player.franchiseContract && player.franchiseContract.throughYear >= year)
-    && !(player.franchiseRookie && player.franchiseRookie.year + 2 >= year);
+    && (franchiseContractThroughYear(player) ?? 0) < year;
 }
 
 export function franchiseContractCapRoom(roster: readonly Player[]) {

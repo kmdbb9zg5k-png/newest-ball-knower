@@ -14,7 +14,9 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { FranchiseSeason, restoreFranchiseNewsSnapshot } from "./FranchiseSeason";
+import { FranchiseSeason, restoreFranchiseNewsSnapshot, restoreFranchiseWeeklySeason, type FranchiseBriefingSection, type FranchiseWeeklySeason } from "./FranchiseSeason";
+import { FranchiseWeeklyBriefing } from "./FranchiseWeeklyBriefing";
+import { buildFranchiseWeeklyBriefing } from "./franchiseWeeklyBriefingRules";
 import { FranchiseNews } from "./FranchiseNews";
 import { FranchiseContractsPanel } from "./FranchiseContractsPanel";
 import { evaluateFranchiseContract, franchiseContractYear, type FranchiseContractOffer } from "./franchiseContracts";
@@ -138,12 +140,8 @@ function restoredFranchiseYear() {
   }
 }
 
-function restoredGmWeek() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(`${SOLO_FRANCHISE_SAVE_KEYS.real}:season`) || 'null');
-    if (saved && saved.stage !== 'regular') return 18;
-    return Array.isArray(saved?.weeks) ? saved.weeks.length + 1 : 1;
-  } catch { return 1; }
+function weekForSeason(season: FranchiseWeeklySeason | null) {
+  return season?.stage === 'regular' ? season.weeks.length + 1 : season ? 18 : 1;
 }
 
 export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
@@ -188,8 +186,13 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
   const [tradeTarget, setTradeTarget] = useState<Player | null>(null);
   const [outgoingIds, setOutgoingIds] = useState<string[]>([]);
   const [outgoingPicks, setOutgoingPicks] = useState<string[]>([]);
-  const [franchiseYear, setFranchiseYear] = useState(restoredFranchiseYear);
-  const [gmWeek, setGmWeek] = useState(restoredGmWeek);
+  const [briefingSeason, setBriefingSeason] = useState(() => restored
+    ? restoreFranchiseWeeklySeason(SOLO_FRANCHISE_SAVE_KEYS.real, teamByAbbr(restored.teamAbbr)) : null);
+  const [franchiseYear, setFranchiseYear] = useState(() => briefingSeason?.year ?? 2026);
+  const [gmWeek, setGmWeek] = useState(() => weekForSeason(briefingSeason));
+  const [briefingFocus, setBriefingFocus] = useState<{ section: FranchiseBriefingSection }>();
+  const [tradeReviewRequest, setTradeReviewRequest] = useState<{ id: string }>();
+  const [contractFocus, setContractFocus] = useState<{ playerId?: string }>();
   const [tradeInbox, setTradeInbox] = useState<GmTradeInbox>(() => restored?.tradeInbox ?? emptyGmTradeInbox());
   const [newsStories, setNewsStories] = useState<FranchiseNewsStory[]>(() => restored?.newsStories ?? []);
   const onGmNewsSnapshot = useCallback((snapshot: FranchiseNewsSnapshot) => {
@@ -198,8 +201,18 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
   const onFranchiseCoachReplaced = useCallback((event: Parameters<typeof franchiseCoachFiringStory>[0]) => {
     setNewsStories(current => addFranchiseNewsStory(current, franchiseCoachFiringStory(event)));
   }, []);
+  useEffect(() => {
+    if (seasonOpen || commandTab !== 'contracts' || !contractFocus) return;
+    const section = document.querySelector<HTMLElement>('[aria-label="Franchise contracts"]');
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView({ block: 'start' });
+  }, [seasonOpen, commandTab, contractFocus]);
   const handledOffers = useRef(new Set<string>());
-  const onGmWeekChange = useCallback((week: number, year: number) => { setGmWeek(week); setFranchiseYear(year); }, []);
+  const onGmWeekChange = useCallback((week: number, year: number, season: FranchiseWeeklySeason) => {
+    setGmWeek(week);
+    setFranchiseYear(year);
+    setBriefingSeason(season);
+  }, []);
   const team = teamByAbbr(teamAbbr ?? selectedAbbr);
   const baseRoster = useMemo(
     () => (teamAbbr ? buildSoloTeamRoster(teamAbbr) : []),
@@ -216,10 +229,7 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
       : calculateTeamRatings(roster).overall >= 86;
   }, [commandTab, franchiseYear, gmWeek, roster, team, teamAbbr]);
   const nextDraftYear = franchiseYear + 1;
-  const draftInProgress = (() => {
-    try { return JSON.parse(localStorage.getItem(`${SOLO_FRANCHISE_SAVE_KEYS.real}:season`) || 'null')?.stage === 'draft'; }
-    catch { return false; }
-  })();
+  const draftInProgress = briefingSeason?.stage === 'draft';
   useEffect(() => {
     if (!draftInProgress || commandTab !== 'trade') return;
     setCommandTab('week');
@@ -279,8 +289,9 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
     try {
       const rawSave = localStorage.getItem(SOLO_FRANCHISE_SAVE_KEYS.real);
       const latest = rawSave ? JSON.parse(rawSave) as RealFranchiseSave : null;
+      const latestSeason = restoreFranchiseWeeklySeason(SOLO_FRANCHISE_SAVE_KEYS.real, team);
       if (!latest || latest.teamAbbr !== teamAbbr || latest.careerId !== careerId
-        || restoredFranchiseYear() !== franchiseYear || restoredGmWeek() !== gmWeek
+        || (latestSeason?.year ?? 2026) !== franchiseYear || weekForSeason(latestSeason) !== gmWeek
         || JSON.stringify(latest.roster) !== JSON.stringify(roster)) {
         return 'Your franchise save changed. Reopen Franchise Command to review the current roster and terms.';
       }
@@ -375,6 +386,42 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
     ],
   }] : [];
 
+  const teamRatings = useMemo(() => teamAbbr ? Object.fromEntries(
+    Object.entries(leagueRosters).map(([abbr, players]) => [abbr, calculateTeamRatings(players).overall]),
+  ) : {}, [leagueRosters, teamAbbr]);
+  const briefing = useMemo(() => buildFranchiseWeeklyBriefing({
+    team,
+    year: franchiseYear,
+    season: briefingSeason,
+    roster,
+    teamOverall: item => teamRatings[item.abbr] ?? 0,
+  }), [team, franchiseYear, briefingSeason, roster, teamRatings]);
+  const openSeasonSection = (section: FranchiseBriefingSection) => {
+    setTradeReviewRequest(undefined);
+    setBriefingFocus({ section });
+    setSeasonOpen(true);
+  };
+  const weeklyBriefing = <FranchiseWeeklyBriefing year={franchiseYear} briefing={briefing}
+    trade={gmEvents[0] && incomingOffer ? {
+      partner: teamByAbbr(incomingOffer.partner).name,
+      incoming: incomingPlayer?.name,
+      outgoing: outgoingPlayer?.name,
+    } : undefined}
+    openInjuries={() => openSeasonSection('injuries')}
+    openMatchup={() => openSeasonSection('matchup')}
+    openContracts={playerId => {
+      setContractFocus({ playerId });
+      setCommandTab('contracts');
+      setSeasonOpen(false);
+    }}
+    openTrade={() => {
+      if (!gmEvents[0]) return;
+      setTradeReviewRequest({ id: gmEvents[0].id });
+      setCommandTab('trade');
+      setSeasonOpen(false);
+    }}
+  />;
+
   const start = () => {
     const nextCareerId = globalThis.crypto?.randomUUID?.() ?? `career-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     try {
@@ -413,6 +460,10 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
     );
     setFranchiseYear(2026);
     setGmWeek(1);
+    setBriefingSeason(null);
+    setBriefingFocus(undefined);
+    setContractFocus(undefined);
+    setTradeReviewRequest(undefined);
     setTradeInbox(emptyGmTradeInbox());
     setNewsStories([]);
     setCommandTab("week");
@@ -436,6 +487,10 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
     setDraftPickAssets([]);
     setFranchiseYear(2026);
     setGmWeek(1);
+    setBriefingSeason(null);
+    setBriefingFocus(undefined);
+    setContractFocus(undefined);
+    setTradeReviewRequest(undefined);
     setTradeInbox(emptyGmTradeInbox());
     setNewsStories([]);
     setCommandTab("week");
@@ -471,7 +526,7 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
           userTeam={team}
           roster={roster}
           saveKey={SOLO_FRANCHISE_SAVE_KEYS.real}
-          onBack={() => setSeasonOpen(false)}
+          onBack={() => { setCommandTab('week'); setSeasonOpen(false); }}
           onRosterChange={setRosterOverride}
           opponentRosters={leagueRosters}
           gamePlan={gamePlan}
@@ -479,6 +534,8 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
           onDraftPickAssetsChange={setDraftPickAssets}
           onSeasonYearChange={setFranchiseYear}
           onGmWeekChange={onGmWeekChange}
+          weeklyBriefing={weeklyBriefing}
+          briefingFocus={briefingFocus}
           onGmNewsSnapshot={onGmNewsSnapshot}
           onFranchiseCoachReplaced={onFranchiseCoachReplaced}
           gmEvents={gmEvents}
@@ -605,7 +662,7 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
       <BroadcastStage scene="suite" page="franchise" quiet={seasonOpen} className="min-h-[100dvh] px-4 pb-24 pt-4 text-white sm:px-8">
         <div className="mx-auto max-w-6xl">
           {resetConfirmation}
-          <GmEventAlerts events={tradeTarget ? [] : gmEvents} scopeKey={`${SOLO_FRANCHISE_SAVE_KEYS.real}:${team.abbr}:${careerId}:${franchiseYear}`} />
+          <GmEventAlerts events={tradeTarget ? [] : gmEvents} reviewRequest={tradeReviewRequest} scopeKey={`${SOLO_FRANCHISE_SAVE_KEYS.real}:${team.abbr}:${careerId}:${franchiseYear}`} />
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"
@@ -653,7 +710,10 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
                 type="button"
                 aria-pressed={commandTab === id}
                 disabled={id === 'trade' && draftInProgress}
-                onClick={() => setCommandTab(id)}
+                onClick={() => {
+                  setContractFocus(undefined);
+                  setCommandTab(id);
+                }}
                 className={`min-h-12 flex-1 basis-16 rounded-xl px-1 text-[10px] font-black ${commandTab === id ? "bg-emerald-300 text-black" : "bg-white/[.04] text-zinc-400"}`}
                 title={id === 'trade' && draftInProgress ? 'Finish the active rookie draft before trading picks.' : undefined}
               >
@@ -667,6 +727,7 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
               {message}
             </div>
           )}
+          {commandTab === "week" && weeklyBriefing}
           {commandTab === "week" && (
             <section className="mt-3 rounded-[2rem] border border-white/10 bg-[#10151d] p-5 sm:p-7">
               <div className="text-[10px] font-black uppercase tracking-[.22em] text-emerald-300">
@@ -702,7 +763,11 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
                 {gamePlan}
               </div>
               <button
-                onClick={() => setSeasonOpen(true)}
+                onClick={() => {
+                  setTradeReviewRequest(undefined);
+                  setBriefingFocus(undefined);
+                  setSeasonOpen(true);
+                }}
                 className="mt-4 min-h-14 w-full rounded-2xl bg-emerald-300 font-black text-black"
               >
                 <Play className="mr-2 inline h-5 w-5" />
@@ -713,7 +778,7 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
           {commandTab === "news" && <FranchiseNews stories={newsStories} />}
           {commandTab === "contracts" && (
             <FranchiseContractsPanel roster={roster} year={contractYear} contender={contender}
-              draftInProgress={draftInProgress} onOffer={submitContract} />
+              initialPlayerId={contractFocus?.playerId} draftInProgress={draftInProgress} onOffer={submitContract} />
           )}
           {commandTab === "trade" && (
             <section className="mt-3 rounded-[2rem] border border-white/10 bg-[#10151d] p-4 sm:p-6">

@@ -24,8 +24,9 @@ import {
   SoloDifficulty,
   SoloWeek,
 } from './soloSeasonEngine';
-import { buildSoloTeamRoster, franchisePlayoffHomeField, isValidFranchisePlayoffField, franchiseSchedule, makeFranchiseOpponent, replaceFranchisePlayersWithRookies, SOLO_FRANCHISE_SAVE_KEYS } from './soloFranchiseEngine';
+import { buildSoloTeamRoster, franchisePlayoffHomeField, isValidFranchisePlayoffField, franchiseScheduleForYear, makeFranchiseOpponent, replaceFranchisePlayersWithRookies, SOLO_FRANCHISE_SAVE_KEYS } from './soloFranchiseEngine';
 import { TeamTheme } from './teamTheme';
+import { buildFranchisePlayoffField, buildFranchisePlayoffPath, type PlayoffSeed } from './franchisePlayoffBracket';
 import { SOLO_TEAM_THEMES, soloTeamLogoUrl } from './soloUniverse';
 import { LeagueMember, Player, TeamRatings } from './types';
 import { ensureFranchiseDraftYear, FranchiseDraftPick } from './franchiseDraftPicks';
@@ -68,13 +69,28 @@ import {
   type UpgradeFocus,
 } from './franchiseInteractions';
 
+export { buildFranchisePlayoffField, buildFranchisePlayoffPath };
+
 type PlayoffResult = { round: string; opponent: string; you: number; them: number; won: boolean };
 type CompletedSeason = FranchiseSeasonSummary;
 type SeasonStage = 'regular' | 'playoffs' | 'finished' | 'draft';
 type RookieProspect = FranchiseRookieProspect;
-type Conference = 'AFC' | 'NFC';
-type PlayoffSeed = { abbr: string; name: string; conference: Conference; seed: number; wins: number; losses: number; differential: number };
-type PlayoffMatchup = { round: 'WILD CARD' | 'DIVISIONAL' | 'CONFERENCE CHAMPIONSHIP' | 'LEGACY BOWL'; opponentAbbr: string; opponentSeed: number };
+
+
+export type FranchiseWeeklySeason = {
+  year: number;
+  stage: SeasonStage;
+  weeks: SoloWeek[];
+  playoffs: PlayoffResult[];
+  injuries: InjuryEvent[];
+  playoffField: PlayoffSeed[];
+};
+export type FranchiseBriefingSection = 'injuries' | 'matchup';
+
+const briefingSectionId: Record<FranchiseBriefingSection, string> = {
+  injuries: 'franchise-season-injuries',
+  matchup: 'franchise-season-matchup',
+};
 
 type Props = {
   title: string;
@@ -104,15 +120,13 @@ type Props = {
   onSeasonYearChange?: (year: number) => void;
   gmEvents?: GmImportantEvent[];
   gmAlertScopeKey?: string;
-  onGmWeekChange?: (week: number, year: number) => void;
+  onGmWeekChange?: (week: number, year: number, season: FranchiseWeeklySeason) => void;
+  weeklyBriefing?: React.ReactNode;
+  briefingFocus?: { section: FranchiseBriefingSection };
   onGmNewsSnapshot?: (snapshot: FranchiseNewsSnapshot) => void;
   onFranchiseCoachReplaced?: (event: FranchiseCoachReplacement & { teamAbbr: string; teamName: string }) => void;
 };
 
-const EASTERN_CONFERENCE = new Set(SOLO_TEAM_THEMES.slice(0, 16).map(team => team.abbr));
-const conferenceFor = (abbr: string): Conference => EASTERN_CONFERENCE.has(abbr) ? 'AFC' : 'NFC';
-const stableNumber = (value: string) => Array.from(value).reduce((total, character) => Math.imul(total ^ character.charCodeAt(0), 16777619), 2166136261) >>> 0;
-const pairWinner = (first: PlayoffSeed, second: PlayoffSeed, userAbbr: string) => first.abbr === userAbbr ? first : second.abbr === userAbbr ? second : first.seed < second.seed ? first : second;
 const romanNumeral = (value: number) => {
   const numerals: Array<[number, string]> = [[100,'C'],[90,'XC'],[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']];
   let remaining = value;
@@ -147,46 +161,6 @@ export function applyFranchiseGamePlan(ratings: TeamRatings, gamePlan: string): 
   return next;
 }
 
-export function buildFranchisePlayoffField(userTeam: TeamTheme, userWins: number, userDifferential: number, teamOverall: (team: TeamTheme) => number, year = 2026): PlayoffSeed[] {
-  const rows = SOLO_TEAM_THEMES.map(team => {
-    const overall = teamOverall(team);
-    const variation = (stableNumber(`${team.abbr}:${year}-playoffs`) % 5) - 2;
-    const wins = team.abbr === userTeam.abbr ? userWins : Math.max(3, Math.min(14, Math.round(8 + (overall - 78) / 3 + variation)));
-    const differential = team.abbr === userTeam.abbr ? userDifferential : (overall - 78) * 18 + variation * 11;
-    return { abbr: team.abbr, name: team.name, conference: conferenceFor(team.abbr), wins, losses: 17 - wins, differential, seed: 0 };
-  });
-  return (['AFC', 'NFC'] as Conference[]).flatMap(conference => rows
-    .filter(team => team.conference === conference)
-    .sort((first, second) => second.wins - first.wins || second.differential - first.differential || first.abbr.localeCompare(second.abbr))
-    .slice(0, 7)
-    .map((team, index) => ({ ...team, seed: index + 1 })));
-}
-
-export function buildFranchisePlayoffPath(field: PlayoffSeed[], userAbbr: string): PlayoffMatchup[] {
-  if (!isValidFranchisePlayoffField(field)) return [];
-  const user = field.find(team => team.abbr === userAbbr);
-  if (!user) return [];
-  const conference = field.filter(team => team.conference === user.conference).sort((a, b) => a.seed - b.seed);
-  const seed = (number: number) => conference.find(team => team.seed === number)!;
-  const wildPairs = [[2, 7], [3, 6], [4, 5]] as const;
-  const wildWinners = wildPairs.map(([first, second]) => pairWinner(seed(first), seed(second), userAbbr));
-  const divisionalTeams = [seed(1), ...wildWinners].sort((a, b) => a.seed - b.seed);
-  const divisionalPairs = [[divisionalTeams[0], divisionalTeams[3]], [divisionalTeams[1], divisionalTeams[2]]] as const;
-  const userWildOpponent = user.seed === 1 ? null : seed(9 - user.seed);
-  const userDivisionalPair = divisionalPairs.find(pair => pair.some(team => team.abbr === userAbbr));
-  const userDivisionalOpponent = userDivisionalPair?.find(team => team.abbr !== userAbbr);
-  const divisionalWinners = divisionalPairs.map(([first, second]) => pairWinner(first, second, userAbbr));
-  const conferenceOpponent = divisionalWinners.find(team => team.abbr !== userAbbr);
-  const otherConference = field.filter(team => team.conference !== user.conference).sort((a, b) => a.seed - b.seed);
-  const otherChampion = otherConference[0];
-  return [
-    ...(userWildOpponent ? [{ round: 'WILD CARD' as const, opponentAbbr: userWildOpponent.abbr, opponentSeed: userWildOpponent.seed }] : []),
-    ...(userDivisionalOpponent ? [{ round: 'DIVISIONAL' as const, opponentAbbr: userDivisionalOpponent.abbr, opponentSeed: userDivisionalOpponent.seed }] : []),
-    ...(conferenceOpponent ? [{ round: 'CONFERENCE CHAMPIONSHIP' as const, opponentAbbr: conferenceOpponent.abbr, opponentSeed: conferenceOpponent.seed }] : []),
-    ...(otherChampion ? [{ round: 'LEGACY BOWL' as const, opponentAbbr: otherChampion.abbr, opponentSeed: otherChampion.seed }] : []),
-  ];
-}
-
 function restoreSeason(key: string) {
   try {
     const raw = localStorage.getItem(key);
@@ -201,14 +175,22 @@ function restoreSeason(key: string) {
   }
 }
 
-export function restoreFranchiseNewsSnapshot(saveKey: string, team: TeamTheme): FranchiseNewsSnapshot | null {
+export function restoreFranchiseWeeklySeason(saveKey: string, team: TeamTheme): FranchiseWeeklySeason | null {
   const saved = restoreSeason(`${saveKey}:season`);
   if (!saved || (saved.teamAbbr && saved.teamAbbr !== team.abbr)) return null;
   return {
     year: Number.isInteger(saved.year) && saved.year >= 2026 ? saved.year : 2026,
-    team, teams: SOLO_TEAM_THEMES, weeks: saved.weeks, playoffs: saved.playoffs,
+    stage: saved.stage,
+    weeks: saved.weeks,
+    playoffs: saved.playoffs,
+    injuries: saved.injuries,
     playoffField: isValidFranchisePlayoffField(saved.playoffField) ? saved.playoffField : [],
   };
+}
+
+export function restoreFranchiseNewsSnapshot(saveKey: string, team: TeamTheme): FranchiseNewsSnapshot | null {
+  const saved = restoreFranchiseWeeklySeason(saveKey, team);
+  return saved && { ...saved, team, teams: SOLO_TEAM_THEMES };
 }
 
 export const FranchiseSeason: React.FC<Props> = ({
@@ -234,6 +216,8 @@ export const FranchiseSeason: React.FC<Props> = ({
   gmEvents,
   gmAlertScopeKey,
   onGmWeekChange,
+  weeklyBriefing,
+  briefingFocus,
   onGmNewsSnapshot,
   onFranchiseCoachReplaced,
 }) => {
@@ -286,11 +270,7 @@ export const FranchiseSeason: React.FC<Props> = ({
   ), [rookieClass, year]);
   const [isSimulating, setIsSimulating] = useState(false);
   const simulationLock = useRef(false);
-  const schedule = useMemo(() => {
-    const base = franchiseSchedule(userTeam.abbr);
-    const offset = ((year - 2026) * 7) % base.length;
-    return [...base.slice(offset), ...base.slice(0, offset)];
-  }, [userTeam.abbr, year]);
+  const schedule = useMemo(() => franchiseScheduleForYear(userTeam.abbr, year), [userTeam.abbr, year]);
   useEffect(() => {
     // After the draft, the saved season owns the Fantasy roster and its cuts.
     if (decisionMode === 'fantasy') return;
@@ -306,8 +286,14 @@ export const FranchiseSeason: React.FC<Props> = ({
   const activeRoster = useMemo(()=>{const roster=mergeMyPlayerProgress(seasonRoster,myPlayerId,myPlayerProgress);return livingCareer?syncMyPlayerRole(roster,myPlayerId,myPlayerRole):roster;},[seasonRoster,myPlayerId,myPlayerProgress,myPlayerRole,livingCareer]);
   const gmAlertsEnabled = gmEvents !== undefined;
   useEffect(() => {
-    onGmWeekChange?.(stage === 'regular' ? weeks.length + 1 : 18, year);
-  }, [onGmWeekChange, stage, weeks.length, year]);
+    onGmWeekChange?.(stage === 'regular' ? weeks.length + 1 : 18, year, { year, stage, weeks, playoffs, injuries, playoffField });
+  }, [onGmWeekChange, stage, weeks, playoffs, injuries, playoffField, year]);
+  useEffect(() => {
+    if (!briefingFocus) return;
+    const target = document.getElementById(briefingSectionId[briefingFocus.section]);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'start' });
+  }, [briefingFocus]);
   useEffect(() => {
     if (gmAlertsEnabled) setInteractionState(current => syncFranchiseInteractions(current, activeRoster));
   }, [gmAlertsEnabled, activeRoster]);
@@ -326,7 +312,10 @@ export const FranchiseSeason: React.FC<Props> = ({
   const finalPlayoffOdds = weeks.length === 17
     ? (wins > 9 || (wins === 9 && finalPointDifferential >= 0) ? 100 : 0)
     : weeks.at(-1)?.playoffOdds ?? 50;
-  const activeInjuries = injuries.filter(injury => injury.weeks > 0);
+  const activeInjuries = injuries.filter(injury => injury?.weeks > 0);
+  const reportInjuries = gmAlertsEnabled
+    ? activeInjuries.filter(injury => activeRoster.some(player => player.id === injury.playerId))
+    : activeInjuries;
   const currentOpponent = schedule[Math.min(weeks.length, schedule.length - 1)];
   const allLines = weeks.flatMap(week => week.playerLines ?? []);
   const awards = useMemo(() => buildAwards(allLines), [weeks]);
@@ -665,6 +654,7 @@ export const FranchiseSeason: React.FC<Props> = ({
           </button>
         </div>
 
+        {weeklyBriefing}
         <FranchiseCombine prospects={combineProspects} roster={activeRoster} context={`${seasonKey}:${userTeam.abbr}:combine:${year + 1}`} year={year + 1} />
         {message ? <div className="mb-4 rounded-2xl border border-[var(--bk-team-accent)]/25 bg-[var(--bk-team-accent)]/10 px-4 py-3 text-sm font-bold text-[var(--bk-team-accent)]">{message}</div> : null}
 
@@ -691,7 +681,7 @@ export const FranchiseSeason: React.FC<Props> = ({
               </div>
 
               {weeks.length < 17 ? (
-                <div className="rounded-[2rem] border border-white/10 bg-[#10151d]/95 p-5 sm:p-7">
+                <div id={briefingSectionId.matchup} tabIndex={-1} className="rounded-[2rem] border border-white/10 bg-[#10151d]/95 p-5 sm:p-7">
                   <div className="text-[10px] font-black tracking-[.25em] text-[var(--bk-team-accent)]">WEEK {weeks.length + 1} • GAMEDAY</div>
                   <div className="mt-1 text-[9px] font-black uppercase tracking-wider text-zinc-500">Game plan: {gamePlan}</div>
                   <div className="mt-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-center">
@@ -704,7 +694,7 @@ export const FranchiseSeason: React.FC<Props> = ({
                   </button>
                 </div>
               ) : (
-                <button type="button" onClick={enterPlayoffs} className="w-full rounded-2xl bg-[var(--bk-team-accent)] py-5 text-lg font-black text-[var(--bk-on-accent)]">
+                <button id={briefingSectionId.matchup} type="button" onClick={enterPlayoffs} className="w-full rounded-2xl bg-[var(--bk-team-accent)] py-5 text-lg font-black text-[var(--bk-on-accent)]">
                   SELECTION SUNDAY <ChevronRight className="inline" />
                 </button>
               )}
@@ -729,14 +719,7 @@ export const FranchiseSeason: React.FC<Props> = ({
             </div>
 
             <aside className="space-y-3">
-              <SeasonPanel title="INJURY REPORT">
-                {activeInjuries.length ? activeInjuries.map(injury => (
-                  <div key={injury.playerId} className="border-b border-white/5 py-2 text-sm">
-                    <b>{injury.playerName}</b>
-                    <div className="text-xs text-zinc-500">{injury.position} • {injury.weeks} week(s)</div>
-                  </div>
-                )) : <p className="text-sm text-zinc-500">Healthy roster.</p>}
-              </SeasonPanel>
+              <FranchiseInjuryReport injuries={reportInjuries} />
               <SeasonPanel title="TEAM LEADERS">
                 {awards.slice(0, 3).map(award => (
                   <div key={award.award} className="border-b border-white/5 py-2">
@@ -749,8 +732,9 @@ export const FranchiseSeason: React.FC<Props> = ({
           </div>
         ) : null}
 
+        {stage !== 'regular' && weeklyBriefing && <FranchiseInjuryReport injuries={reportInjuries} />}
         {stage === 'playoffs' ? (
-          <div className="rounded-[2rem] border border-white/10 bg-[#10151d] p-5 text-center sm:p-8">
+          <div id={briefingSectionId.matchup} tabIndex={-1} className="rounded-[2rem] border border-white/10 bg-[#10151d] p-5 text-center sm:p-8">
             {gmAlertsEnabled ? <GmArtwork scene="playoffs" /> : <SectionArtwork kind={decisionMode === 'fantasy' ? "soloPlayoffs" : "trophy"} compact eyebrow="The postseason"/>}
             <Trophy className="mx-auto text-[var(--bk-team-accent)]" size={58} />
             <h3 className="mt-3 text-4xl font-black">BK LEAGUE PLAYOFFS</h3>
@@ -769,7 +753,7 @@ export const FranchiseSeason: React.FC<Props> = ({
         ) : null}
 
         {stage === 'finished' ? (careerOffseason?careerOffseason(year,wins,message.includes('WORLD CHAMPION')):
-          <div className="rounded-[2rem] border border-[var(--bk-team-accent)]/30 bg-[#10151d] p-7 text-center">
+          <div id={briefingSectionId.matchup} tabIndex={-1} className="rounded-[2rem] border border-[var(--bk-team-accent)]/30 bg-[#10151d] p-7 text-center">
             {gmAlertsEnabled ? <GmArtwork scene={message.includes('WORLD CHAMPION') ? 'champion' : 'review'} /> : <SectionArtwork kind="trophy" compact eyebrow="Your season legacy"/>}
             <Trophy className="mx-auto text-[var(--bk-team-accent)]" size={64} />
             <h3 className="mt-4 text-4xl font-black">{message.includes('WORLD CHAMPION') ? 'LEGACY BOWL CHAMPION' : 'SEASON COMPLETE'}</h3>
@@ -778,7 +762,7 @@ export const FranchiseSeason: React.FC<Props> = ({
           </div>
         ) : null}
 
-        {stage === 'draft' ? <>{gmAlertsEnabled && <GmArtwork scene="draft" />}{decisionMode === 'fantasy' && <SectionArtwork kind="draftNight" compact eyebrow="Offseason rookie draft" />}{draftBoard?.currentPick && <FranchiseRookieDraftBoard
+        {stage === 'draft' ? <div id={briefingSectionId.matchup} tabIndex={-1}>{gmAlertsEnabled && <GmArtwork scene="draft" />}{decisionMode === 'fantasy' && <SectionArtwork kind="draftNight" compact eyebrow="Offseason rookie draft" />}{draftBoard?.currentPick && <FranchiseRookieDraftBoard
           key={draftBoard.currentPick.overall}
           year={year + 1}
           pick={draftBoard.currentPick}
@@ -788,7 +772,7 @@ export const FranchiseSeason: React.FC<Props> = ({
           cpuPicks={draftBoard.cpuPicks}
           onSelect={selectProspect}
           onFinish={() => finishDraft(draftedProspects)}
-        />}</> : null}
+        />}</div> : null}
         {!displayedHistory && completedSeasons.length > 0 && <details className="mt-5 rounded-2xl border border-white/10 bg-[#10151d] px-4">
           <summary className="min-h-12 cursor-pointer py-3.5 font-black">Season history</summary>
           <ul className="space-y-3 pb-4">
@@ -819,6 +803,18 @@ const SeasonStat = ({ label, value }: { label: string; value: string }) => (
     <div className="text-[9px] font-black tracking-widest text-zinc-500">{label}</div>
     <div className="mt-1 text-xl font-black">{value}</div>
   </div>
+);
+
+const FranchiseInjuryReport = ({ injuries }: { injuries: InjuryEvent[] }) => (
+  <section id={briefingSectionId.injuries} tabIndex={-1} aria-label="Injury report" className="mb-3 rounded-2xl border border-white/10 bg-[#111] p-4">
+    <h4 className="mb-3 text-xs font-black tracking-widest text-[var(--bk-team-accent)]">INJURY REPORT</h4>
+    {injuries.length ? injuries.map(injury => (
+      <div key={injury.playerId} className="border-b border-white/5 py-2 text-sm">
+        <b>{injury.playerName}</b>
+        <div className="text-xs text-zinc-400">{injury.position} · {injury.weeks} {injury.weeks === 1 ? 'week' : 'weeks'} out</div>
+      </div>
+    )) : <p className="text-sm text-zinc-400">Healthy roster.</p>}
+  </section>
 );
 
 const SeasonPanel = ({ title, children }: { title: string; children: React.ReactNode }) => (

@@ -10,6 +10,7 @@ type Props = {
   roster: Player[];
   year: number;
   contender: boolean;
+  initialPlayerId?: string;
   draftInProgress: boolean;
   onOffer: (id: string, offer: FranchiseContractOffer) => string;
 };
@@ -17,9 +18,10 @@ type Props = {
 const salaryLabel = (amount: number) => `$${amount.toFixed(2)}M`;
 const inputClass = 'mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#141b25] px-3 text-sm text-white';
 
-export function FranchiseContractsPanel({ roster, year, contender, draftInProgress, onOffer }: Props) {
-  const [playerId, setPlayerId] = useState('');
-  const [annual, setAnnual] = useState('');
+export function FranchiseContractsPanel({ roster, year, contender, initialPlayerId, draftInProgress, onOffer }: Props) {
+  const initialPlayer = roster.find(player => player.id === initialPlayerId);
+  const [playerId, setPlayerId] = useState(initialPlayer?.id ?? '');
+  const [annual, setAnnual] = useState(() => initialPlayer ? Math.max(1, initialPlayer.salary).toFixed(2) : '');
   const [years, setYears] = useState(2);
   const [guaranteePct, setGuaranteePct] = useState(40);
   const [response, setResponse] = useState('');
@@ -31,7 +33,7 @@ export function FranchiseContractsPanel({ roster, year, contender, draftInProgre
   const decision = eligible && annual ? evaluateFranchiseContract(roster, playerId, offer, year, contender) : undefined;
 
   return (
-    <section className="mt-3 rounded-[2rem] border border-white/10 bg-[#10151d] p-4 sm:p-6" aria-label="Franchise contracts">
+    <section className="mt-3 rounded-[2rem] border border-white/10 bg-[#10151d] p-4 sm:p-6" aria-label="Franchise contracts" tabIndex={-1}>
       <h2 className="text-3xl font-black">CONTRACTS</h2>
       <p className="mt-2 text-sm text-zinc-300">
         {year} cap room {salaryLabel(capRoom)} of {salaryLabel(DEFAULT_SALARY_CAP)} · {contender ? 'Contending team' : 'Building toward contention'}

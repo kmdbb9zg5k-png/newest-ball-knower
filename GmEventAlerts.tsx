@@ -1,6 +1,6 @@
 import { GmArtwork } from './GmArtwork';
 import { GM_ALERT_SCENES, type GmScene } from './gmSceneArtwork';
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BellRing, ChevronRight, X } from 'lucide-react';
 import { ModalPortal } from './ModalPortal';
 import { SoloPortrait } from './solo/SoloPresentation';
@@ -29,7 +29,11 @@ function readPresented(key: string): Set<string> {
 }
 
 /** One interruption at a time. Closing preserves the decision and its review button. */
-export function GmEventAlerts({ events, scopeKey }: { events: GmImportantEvent[]; scopeKey: string }) {
+export function GmEventAlerts({ events, scopeKey, reviewRequest }: {
+  events: GmImportantEvent[];
+  scopeKey: string;
+  reviewRequest?: { id: string };
+}) {
   const storageKey = `bk-gm-alerts-v1:${scopeKey}`;
   const presented = useMemo(() => readPresented(storageKey), [storageKey]);
   const [active, setActive] = useState<{ key: string; id: string } | null>(null);
@@ -66,14 +70,18 @@ export function GmEventAlerts({ events, scopeKey }: { events: GmImportantEvent[]
     return () => document.removeEventListener('keydown', escape);
   }, [event?.id]);
 
-  const review = (id: string) => {
+  const review = useCallback((id: string) => {
     presented.add(id);
     try { localStorage.setItem(storageKey, JSON.stringify([...presented].slice(-200))); } catch {}
     activeRef.current = { key: storageKey, id };
     choosing.current = false;
     setError('');
     setActive(activeRef.current);
-  };
+  }, [presented, storageKey]);
+  useEffect(() => {
+    if (reviewRequest && latestEvents.current.some(item => item.id === reviewRequest.id)) review(reviewRequest.id);
+  }, [reviewRequest, review]);
+
   const choose = (choice: GmImportantEvent['choices'][number]) => {
     if (choosing.current) return;
     choosing.current = true;
