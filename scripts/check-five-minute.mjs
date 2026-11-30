@@ -127,3 +127,73 @@ for(const mode of ['two-minute','five-minute'])for(const difficulty of ['rookie'
  assert(s.result,'Game must complete');assert.notEqual(d.score,s.awayScore);assert(s.log.length>0);
 }
 console.log('PASS full-game regulation, scoring, possession spots, FG/punts, timeouts/OT clocks, paired overtime, CPU decisions, player stats and 180 seeded complete two- and five-minute games.');
+
+import {allowFiveMinuteFilmRoom, buildFiveMinuteFilmRoom} from '../public/play-moment-3d/five-minute-film-room.js';
+import {fullConversion, fullCpuResult, fullKickoffResult, fullPuntResult} from '../public/play-moment-3d/five-minute.js';
+
+assert.equal(allowFiveMinuteFilmRoom(config), true);
+assert.equal(allowFiveMinuteFilmRoom({...config, legendsTitle:'Rushing Session'}), false);
+assert.equal(allowFiveMinuteFilmRoom(config, true), false);
+for (const mode of ['two-minute', 'arena']) assert.equal(allowFiveMinuteFilmRoom({mode}), false);
+
+const recap = (state, drive) => buildFiveMinuteFilmRoom(state.log, state.stats, { home: drive.score, away: state.awayScore });
+s = fullSession('five-minute', true); d = fullInitialDrive();
+assert.deepEqual(recap(s, d), { moments: [], tip: null });
+fullRecord(s, 'home', { gain: -6, sack: true });
+assert.match(recap(s, d).tip, /took a sack/);
+assert.equal(recap(s, d).moments.length, 0);
+
+s = fullSession('five-minute', true); d = { ...fullInitialDrive(), ball: 78, clock: 243 };
+assert(fullKick(s, d, 'home', 'field-goal', config.matchup.home, () => 0, true));
+assert.deepEqual(s.log[0].film, { kind: 'field-goal', side: 'home', points: 3, home: 3, away: 0 });
+s.kickoff = null; fullContinue(s, d); s.cpu.ball = 0;
+assert(fullCpuResult(s, d, config, { reason: 'SACKED' }));
+assert.deepEqual(s.log[1].film, { kind: 'safety', side: 'home', points: 2, home: 5, away: 0 });
+assert.equal(s.log[1].side, 'away', 'The film scorer is distinct from the offense recorded in the original log');
+fullContinue(s, d);
+d.clock = 20;
+assert(fullPuntResult(s, d, { kicking: 'home', touchdown: true, reason: 'PUNT RETURN TOUCHDOWN' }));
+assert.deepEqual(s.log[2].film, { kind: 'touchdown', side: 'away', points: 6, home: 5, away: 6 });
+assert(fullConversion(s, d, 'extra-point', true));
+assert.equal(s.awayScore, 7);
+assert(fullKickoffResult(s, d, { touchdown: true }));
+assert.deepEqual(s.log[4].film, { kind: 'touchdown', side: 'home', points: 6, home: 11, away: 7 });
+assert(fullConversion(s, d, 'extra-point', true));
+const finish = recap(s, d);
+assert.deepEqual(finish.moments.map(moment => [moment.label, moment.side]), [
+  ['Go-ahead score', 'home'], ['Lead change', 'away'], ['Lead that held', 'home'],
+]);
+assert.match(finish.tip, /scored on a return/);
+assert.ok(finish.moments.every(moment => !moment.entry.reason.startsWith('EXTRA POINT')), 'A point that extends the lead is not a turning point');
+
+s = fullSession('five-minute', true); d = { ...fullInitialDrive(), score: 6, clock: 18 };
+s.awayScore = 7;
+s.log.push({ side: 'home', reason: 'TACKLED', gain: 25, clock: 18, ball: 25, overtime: 0 });
+fullOffenseEnd(s, d, 'TOUCHDOWN'); // Same actual snap precedes its terminal result in the play-by-play.
+fullConversion(s, d, 'two-point', true);
+assert.deepEqual(recap(s, d).moments.map(moment => [moment.label, moment.scores.home]), [['Touchdown', 6], ['Lead that held', 8]]);
+assert.equal(recap(s, { ...d, score: 15 }).moments.at(-1).label, 'Lead change', 'A score absent from the log cannot be attributed to a recorded play');
+
+s = fullSession('five-minute', true); d = { ...fullInitialDrive(), score: 6, clock: 42, ball: 65 };
+s.awayScore = 7;
+assert(fullKick(s, d, 'home', 'field-goal', config.matchup.home, () => 1, false));
+assert.equal(recap(s, d).moments[0].label, 'Missed field goal');
+assert.match(recap(s, d).tip, /power meter/);
+fullContinue(s, d);
+fullCpuResult(s, d, config, { pass:true, interception:true, reason:'INTERCEPTED' });
+assert.equal(recap(s, d).moments.at(-1).side, 'away');
+
+s = fullSession('five-minute', true); d = { ...fullInitialDrive(), clock: 5 };
+s.possession = 'away'; s.cpu.ball = 80;
+fullKick(s, d, 'away', 'field-goal', config.matchup.away, () => 0);
+assert(s.result);
+assert.equal(recap(s, d).moments[0].label, 'Lead that held');
+assert.match(recap(s, d).tip, /opponent scored a field goal/);
+
+s = fullSession('arena', true); d = { ...fullInitialDrive('arena'), ball: 80 };
+fullKick(s, d, 'home', 'field-goal', config.matchup.home, () => 0);
+assert.ok(s.log.every(entry => !entry.film), 'Arena replay and result entries keep their existing shape');
+s = fullSession('five-minute', true, false); d = { ...fullInitialDrive(), ball: 80 };
+fullKick(s, d, 'home', 'field-goal', config.matchup.home, () => 0);
+assert.ok(s.log.every(entry => !entry.film), 'Legends and community challenge sessions omit Film Room metadata');
+console.log('PASS Film Room: recorded score crossings, scorer identity, PAT context, key-play cap and deduplication, grounded coaching, sparse recap, casual scope only.');

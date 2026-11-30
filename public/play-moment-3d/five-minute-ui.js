@@ -1,13 +1,53 @@
 import {reportArenaDrive, exitArenaDrive} from '../football-arena-bridge.js';
-import {reportMiniChallenge} from '../mini-challenge-bridge.js';
+import {inMiniChallenge, reportMiniChallenge} from '../mini-challenge-bridge.js';
 import { miniClock } from './mini-games.js?v=football-arena-4';
-import { fieldGoalDistance } from './five-minute.js?v=football-arena-4';
+import { fieldGoalDistance } from './five-minute.js?v=film-room-1';
+import { allowFiveMinuteFilmRoom, buildFiveMinuteFilmRoom } from './five-minute-film-room.js';
 const $ = id => document.getElementById(id);
 const setHudText=(node,value)=>{const text=String(value);if(node.textContent!==text)node.textContent=text};
 const spot = ball => ball < 50 ? `OWN ${ball}` : ball === 50 ? 'MIDFIELD' : `OPP ${100 - ball}`;
 const node = (tag, text, className) => { const el = document.createElement(tag); if (text != null) el.textContent = text; if (className) el.className = className; return el; };
+function renderFilmRoom(config, session, drive) {
+  const { moments, tip } = buildFiveMinuteFilmRoom(session.log, session.stats, { home: drive.score, away: session.awayScore });
+  const section = node('section');
+  section.id = 'fiveMinuteFilmRoom';
+  section.setAttribute('aria-labelledby', 'filmRoomTitle');
+  const title = node('h2', 'Film Room');
+  title.id = 'filmRoomTitle';
+  section.append(title);
+
+  if (moments.length) {
+    const list = node('ol');
+    for (const { entry, label, side, scores } of moments) {
+      const item = node('li');
+      const heading = node('div', null, 'film-moment-heading');
+      heading.append(node('strong', label));
+      if (scores) heading.append(node('span', `${config.matchup.home.abbr} ${scores.home}–${scores.away} ${config.matchup.away.abbr}`, 'film-moment-score'));
+      const clock = entry.overtime ? 'OT' + entry.overtime : miniClock(entry.clock);
+      item.append(heading, node('p', `${clock} · ${config.matchup[side].abbr}`, 'film-moment-time'));
+      let detail = entry.reason;
+      if (entry.film?.kind === 'touchdown' && side !== entry.side) detail = 'Punt return touchdown';
+      else if (detail === 'TURNOVER ON DOWNS' || detail === 'INTERCEPTED') detail = `${config.matchup[side].abbr} lost possession`;
+      item.append(node('p', detail + (entry.gain == null ? '' : ` · ${entry.gain > 0 ? '+' : ''}${entry.gain} YDS`)));
+      list.append(item);
+    }
+    section.append(list);
+  } else {
+    section.append(node('p', 'No turning points were recorded.'));
+  }
+
+  const focus = node('div', null, 'film-rematch-focus');
+  focus.append(
+    node('h3', 'Rematch focus'),
+    node('p', tip || 'Use Rematch to play the same matchup again.'),
+  );
+  section.append(focus);
+  return section;
+}
+
 export function createFullGameUI(config, actions) {
   const arena = config.mode === 'arena';
+  const filmRoomEnabled = allowFiveMinuteFilmRoom(config, inMiniChallenge());
   const name = config.legendsTitle || (arena ? `Football H2H · Drive ${config.driveNumber}/3` : config.mode === 'two-minute' ? 'Two-Minute Warning' : 'Five-Minute Game');
   document.body.classList.add('mini-game', 'full-game');
   document.title = 'Ball Knower | '+name;
@@ -50,7 +90,13 @@ export function createFullGameUI(config, actions) {
   let logCount = -1, wasVisible = false;
   const entryText = entry => `${entry.overtime ? 'OT' + entry.overtime : miniClock(entry.clock)} · ${config.matchup[entry.side || 'home'].abbr} · ${entry.reason}${entry.gain == null ? '' : ` · ${entry.gain >= 0 ? '+' : ''}${entry.gain} YDS`}`;
   return {
-    reset() { summary.replaceChildren(); panel.hidden = true; logCount = -1; wasVisible = false; },
+    reset() {
+      summary.replaceChildren();
+      document.body.classList.remove('film-room-final');
+      panel.hidden = true;
+      logCount = -1;
+      wasVisible = false;
+    },
     update(s, d, phase, paused, ended, motion) {
       toolbar.hidden = Boolean(s.conversion) || ended || paused || !['pre','dead'].includes(phase);
       setHudText($('miniTimeout'),`TIMEOUT · ${s.timeouts}`); $('miniTimeout').disabled = !s.running || s.timeouts <= 0 || !s.started;
@@ -110,6 +156,10 @@ export function createFullGameUI(config, actions) {
       summary.append(node('p',mvp ? `MVP · ${mvp.name} (${config.matchup[s.result.mvpSide].abbr}) · ${mvp.passYards} pass / ${mvp.rushYards} rush / ${mvp.receivingYards} receiving yards · ${mvp.touchdowns} TD · ${mvp.fieldGoals} FG` : `MVP · ${config.matchup[s.result.mvpSide].name} defense`));
       const players = node('details'); players.append(node('summary','Player stats'));
       for (const side of ['home','away']) { players.append(node('h3',config.matchup[side].name)); for (const p of Object.values(s.stats[side].players)) players.append(node('p',`${p.name} · ${p.completions}/${p.attempts} passing, ${p.passYards} pass / ${p.rushYards} rush / ${p.receivingYards} receiving yards, ${p.touchdowns} TD, ${p.fieldGoals} FG`)); }
+      if (filmRoomEnabled) {
+        score.after(renderFilmRoom(config, s, d));
+        document.body.classList.add('film-room-final');
+      }
       const recap = node('details'); recap.append(node('summary','Full game recap')); const list = node('ol'); for (const entry of s.log) list.append(node('li',entryText(entry))); recap.append(list); summary.append(players,recap);
     },
   };

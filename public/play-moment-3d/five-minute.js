@@ -1,13 +1,16 @@
 import {cpuFourthDown,cpuPassProbability} from './cpu-offense.js?v=contact-possession-57';
 import {teamPassPlan} from './team-tendencies.js';
+import {markFilmEvent} from './five-minute-film-room.js';
 /** Five-minute arcade rules. Pure state transitions; no timers or DOM. */
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 export const fullInitialDrive = (mode = 'five-minute') => ({ ball: 25, down: 1, toGo: 10, clock: mode === 'two-minute' || mode === 'arena' ? 120 : 300, score: mode === 'two-minute' ? 23 : 0, plays: 0 });
 const teamStats = () => ({ plays: 0, yards: 0, passYards: 0, rushYards: 0, completions: 0, attempts: 0, touchdowns: 0, returnTouchdowns: 0, turnovers: 0, sacks: 0, fieldGoals: 0, players: {} });
-export const fullSession = (mode = 'five-minute', interactive = false) => ({ interactive, mode, defenseMode: interactive ? 'play' : 'simulate', conversion: null, kickoff: mode === 'arena' ? 'away' : null, timeouts: 3, awayTimeouts: 3, running: false, started: false, playClock: 40, log: [], result: null, full: true, awayScore: mode === 'two-minute' ? 27 : 0, possession: 'home', pending: null, nextBall: 25, cpu: { ball: 25, down: 1, toGo: 10 }, auto: true, wait: 2.8, overtime: 0, otPossessions: 0, stats: { home: teamStats(), away: teamStats() } });
+export const fullSession = (mode = 'five-minute', interactive = false, trackFilm = mode === 'five-minute') => ({ interactive, mode, ...(trackFilm ? { trackFilm: true } : {}), defenseMode: interactive ? 'play' : 'simulate', conversion: null, kickoff: mode === 'arena' ? 'away' : null, timeouts: 3, awayTimeouts: 3, running: false, started: false, playClock: 40, log: [], result: null, full: true, awayScore: mode === 'two-minute' ? 27 : 0, possession: 'home', pending: null, nextBall: 25, cpu: { ball: 25, down: 1, toGo: 10 }, auto: true, wait: 2.8, overtime: 0, otPossessions: 0, stats: { home: teamStats(), away: teamStats() } });
 const other = side => side === 'home' ? 'away' : 'home';
 export function fullLog(s, d, side, reason, gain = null) {
-  s.log.push({ side, reason, gain, clock: d.clock, overtime: s.overtime, ball: side === 'home' ? d.ball : s.cpu.ball });
+  const entry = { side, reason, gain, clock: d.clock, overtime: s.overtime, ball: side === 'home' ? d.ball : s.cpu.ball };
+  s.log.push(entry);
+  return entry;
 }
 function playerStats(s, side, player) {
   if (!player) return null;
@@ -73,13 +76,29 @@ export function fullContinue(s, d) {
 export function fullOffenseEnd(s, d, reason, { interceptionSpot = d.ball, quarterback } = {}) {
   if (s.result || s.pending) return;
   if (reason === 'TIME EXPIRED') { fullExpired(s, d); return; }
-  const last=s.log.at(-1);
-  if(!last||last.side!=='home'||last.reason!==reason||last.clock!==d.clock)fullLog(s, d, 'home', reason);
-  if (reason === 'TOUCHDOWN') { if (s.interactive) { s.conversion = 'home'; s.running = false; } else { d.score++; fullLog(s, d, 'home', 'EXTRA POINT GOOD · +1'); fullPossessionEnd(s, d, 'home'); } }
-  else if (reason === 'SAFETY') { s.awayScore += 2; fullPossessionEnd(s, d, 'home', 35); }
-  else {
-    if (reason === 'INTERCEPTED') fullRecord(s, 'home', { pass: true, interception: true, quarterback });
-    if (reason === 'TURNOVER ON DOWNS') s.stats.home.turnovers++;
+  const last = s.log.at(-1);
+  const entry = last?.side === 'home' && last.reason === reason && last.clock === d.clock ? last : fullLog(s, d, 'home', reason);
+  if (reason === 'TOUCHDOWN') {
+    markFilmEvent(s, d, entry, 'touchdown', 'home', 6);
+    if (s.interactive) { s.conversion = 'home'; s.running = false; }
+    else {
+      d.score++;
+      markFilmEvent(s, d, fullLog(s, d, 'home', 'EXTRA POINT GOOD · +1'), 'conversion', 'home', 1);
+      fullPossessionEnd(s, d, 'home');
+    }
+  } else if (reason === 'SAFETY') {
+    s.awayScore += 2;
+    markFilmEvent(s, d, entry, 'safety', 'away', 2);
+    fullPossessionEnd(s, d, 'home', 35);
+  } else {
+    if (reason === 'INTERCEPTED') {
+      fullRecord(s, 'home', { pass: true, interception: true, quarterback });
+      markFilmEvent(s, d, entry, 'interception');
+    }
+    if (reason === 'TURNOVER ON DOWNS') {
+      s.stats.home.turnovers++;
+      markFilmEvent(s, d, entry, 'downs');
+    }
     fullPossessionEnd(s, d, 'home', reason === 'INTERCEPTED' && interceptionSpot >= 100 ? 20 : 100 - interceptionSpot);
   }
 }
@@ -101,8 +120,9 @@ export function fullKick(s, d, side, kind, team, random = Math.random, kickResul
     fullPossessionEnd(s, d, side, landing >= 100 ? 20 : 100 - landing + returnYards);
   } else {
     const good = typeof kickResult==='boolean'?kickResult:random() < fieldGoalChance(ball, team.kicker.overall);
-    fullLog(s, d, side, `${fieldGoalDistance(ball)}-YARD FIELD GOAL ${good ? 'GOOD · +3' : 'MISSED'}`);
+    const entry = fullLog(s, d, side, `${fieldGoalDistance(ball)}-YARD FIELD GOAL ${good ? 'GOOD · +3' : 'MISSED'}`);
     if (good) { addScore(s, d, side, 3); s.stats[side].fieldGoals++; playerStats(s, side, team.kicker).fieldGoals++; }
+    markFilmEvent(s, d, entry, good ? 'field-goal' : 'missed-kick', side, good ? 3 : 0);
     fullPossessionEnd(s, d, side, good ? 25 : Math.max(20, 100 - ball + 7));
     if (good && s.interactive && !s.overtime && !s.result && d.clock > 0) s.kickoff = side;
   }
@@ -116,12 +136,12 @@ export function fullCpuKickChoice(s,d,kicker=80){
 export function fullPuntResult(s,d,{kicking,ball=20,seconds=0,touchdown=false,safety=false,interception=false,reason='PUNT'}){
  if(s.result||s.pending||s.possession!==kicking||s.overtime)return false;
  if(!s.overtime)d.clock=Math.max(0,d.clock-seconds);
- fullLog(s,d,kicking,reason);
+ const entry=fullLog(s,d,kicking,reason);
  if(s.mode==='arena'){fullPossessionEnd(s,d,kicking);return true;}
  const receiving=other(kicking);
- if(safety){addScore(s,d,kicking,2);fullPossessionEnd(s,d,receiving,35);return true;}
+ if(safety){addScore(s,d,kicking,2);markFilmEvent(s,d,entry,'safety',kicking,2);fullPossessionEnd(s,d,receiving,35);return true;}
  if(interception){fullPossessionEnd(s,d,receiving,100-ball);return true;}
- if(touchdown){addScore(s,d,receiving,6);s.possession=receiving;s.conversion=receiving;return true;}
+ if(touchdown){addScore(s,d,receiving,6);markFilmEvent(s,d,entry,'touchdown',receiving,6);s.possession=receiving;s.conversion=receiving;return true;}
  fullPossessionEnd(s,d,kicking,clamp(ball,1,99));return true;
 }
 /** One CPU snap per call; the UI holds every result so no play disappears. */
@@ -173,14 +193,25 @@ export function fullCpuResult(s, d, config, {gain = 0, pass = false, incomplete 
   if (live) s.defenseTimeout = false;
   if (!s.overtime) d.clock = Math.max(0, d.clock - seconds);
   fullRecord(s, 'away', { gain, pass, incomplete, sack, interception, touchdown, quarterback, runner });
-  fullLog(s, d, 'away', reason + (touchdown ? ' · TOUCHDOWN +6' : safety ? ' · SAFETY +2' : out ? ' · OUT OF BOUNDS' : ''), interception ? null : gain);
-  if (touchdown) { s.awayScore += 6; if (s.interactive) { s.conversion = 'away'; s.running = false; } else { s.awayScore++; fullPossessionEnd(s, d, 'away'); } }
-  else if (safety) { d.score += 2; fullPossessionEnd(s, d, 'away', 35); }
-  else if (interception) fullPossessionEnd(s, d, 'away', 100 - c.ball);
+  const entry = fullLog(s, d, 'away', reason + (touchdown ? ' · TOUCHDOWN +6' : safety ? ' · SAFETY +2' : out ? ' · OUT OF BOUNDS' : ''), interception ? null : gain);
+  if (touchdown) {
+    const points = s.interactive ? 6 : 7;
+    s.awayScore += points;
+    markFilmEvent(s, d, entry, 'touchdown', 'away', points);
+    if (s.interactive) { s.conversion = 'away'; s.running = false; }
+    else { fullPossessionEnd(s, d, 'away'); }
+  } else if (safety) {
+    d.score += 2;
+    markFilmEvent(s, d, entry, 'safety', 'home', 2);
+    fullPossessionEnd(s, d, 'away', 35);
+  } else if (interception) {
+    markFilmEvent(s, d, entry, 'interception');
+    fullPossessionEnd(s, d, 'away', 100 - c.ball);
+  }
   else {
     if (gain >= c.toGo) { c.down = 1; c.toGo = Math.min(10, 100 - c.ball); }
     else { c.down++; c.toGo = Math.max(1, c.toGo - gain); }
-    if (c.down > 4) { s.stats.away.turnovers++; fullLog(s, d, 'away', 'TURNOVER ON DOWNS'); fullPossessionEnd(s, d, 'away', 100 - c.ball); }
+    if (c.down > 4) { s.stats.away.turnovers++; markFilmEvent(s, d, fullLog(s, d, 'away', 'TURNOVER ON DOWNS'), 'downs'); fullPossessionEnd(s, d, 'away', 100 - c.ball); }
     else fullExpired(s, d);
   }
   return true;
@@ -190,7 +221,8 @@ export function fullConversion(s, d, kind, good) {
   if (!side || s.result) return false;
   const points = kind === 'two-point' ? 2 : 1;
   if (good) addScore(s, d, side, points);
-  fullLog(s, d, side, `${kind === 'two-point' ? 'TWO-POINT TRY' : 'EXTRA POINT'} ${good ? 'GOOD · +' + points : 'NO GOOD'}`);
+  const entry = fullLog(s, d, side, `${kind === 'two-point' ? 'TWO-POINT TRY' : 'EXTRA POINT'} ${good ? 'GOOD · +' + points : 'NO GOOD'}`);
+  if (good) markFilmEvent(s, d, entry, 'conversion', side, points);
   s.conversion = null;
   fullPossessionEnd(s, d, side);
   if (!s.overtime && !s.result && d.clock > 0) s.kickoff = side;
@@ -203,8 +235,13 @@ export function fullKickoffResult(s, d, {ball = 25, seconds = 0, touchdown = fal
   s.pending = receiving; s.nextBall = clamp(ball, 1, 99);
   fullContinue(s, d);
   if (!s.overtime) d.clock = Math.max(0, d.clock - seconds);
-  fullLog(s, d, receiving, touchdown ? 'KICK RETURN TOUCHDOWN · +6' : `KICK RETURN · OWN ${Math.round(ball)}`);
-  if (touchdown) { addScore(s, d, receiving, 6); s.stats[receiving].returnTouchdowns++; s.conversion = receiving; }
+  const entry = fullLog(s, d, receiving, touchdown ? 'KICK RETURN TOUCHDOWN · +6' : `KICK RETURN · OWN ${Math.round(ball)}`);
+  if (touchdown) {
+    addScore(s, d, receiving, 6);
+    markFilmEvent(s, d, entry, 'touchdown', receiving, 6);
+    s.stats[receiving].returnTouchdowns++;
+    s.conversion = receiving;
+  }
   else fullExpired(s, d);
   return true;
 }

@@ -75,8 +75,24 @@ try{
  await restart();await setDrive({ball:80});await click('fullFieldGoal');assert.equal((await state()).unit.kind,'field-goal');await kick();await settleUnit();assert.equal((await state()).drive.score,3);
  await restart();await setDrive({down:4,ball:40});await finish('INCOMPLETE',40,true);d=await state();assert.equal(d.mini.possession,'away');assert.equal(d.mini.cpu.ball,60);assert.equal(d.unit.kind,'defense');
  await restart();await finish('SACK',-1);assert.equal((await state()).mini.awayScore,2);assert.equal((await state()).mini.cpu.ball,35);
- await restart();await setDrive({score:7,clock:.1});await setSession({started:true,running:true});await step(1);d=await state();assert(d.ended&&d.mini.result.won);assert.equal(await page.locator('#dialogTitle').textContent(),'VICTORY');assert(await page.locator('#miniSummary table').isVisible());await page.screenshot({path:out+'/final-score.png'});
- await restart();d=await state();assert.equal(d.drive.clock,300);assert.equal(d.mini.log.length,0);assert.equal(d.mini.timeouts,3);assert.equal(d.mini.awayScore,0);
+ await restart();await setDrive({score:7,clock:.1});await setSession({started:true,running:true});
+ const readStorage=()=>page.evaluate(()=>Object.entries(localStorage).sort());
+ const storageBeforeFinal=await readStorage(), urlBeforeFinal=page.url();
+ await step(1);d=await state();assert(d.ended&&d.mini.result.won);assert.equal(await page.locator('#dialogTitle').textContent(),'VICTORY');assert(await page.locator('#miniSummary table').isVisible());await page.screenshot({path:out+'/final-score.png'});
+ const filmRoom=page.getByRole('region',{name:'Film Room'}), sparseTip=filmRoom.getByText('Use Rematch to play the same matchup again.');
+ await page.setViewportSize({width:320,height:640});
+ assert(await filmRoom.getByText('No turning points were recorded.').isVisible());
+ assert(await sparseTip.isVisible());
+ assert.equal(await filmRoom.locator('li, a').count(),0);
+ assert.deepEqual(await readStorage(), storageBeforeFinal);
+ assert.equal(page.url(),urlBeforeFinal);
+ assert(!(await page.locator('#rotate').isVisible()),'Only the final recap can be read in portrait');
+ assert(await page.evaluate(()=>{const panel=document.querySelector('#paused>div'),button=document.querySelector('#restart').getBoundingClientRect();return panel.scrollWidth===panel.clientWidth&&button.height>=44&&button.left>=0&&button.right<=innerWidth;}));
+ await page.locator('#restart').tap();
+ assert.equal(await filmRoom.count(),0);
+ assert(await page.locator('#rotate').isVisible(),'Restart restores the rotate prompt on a narrow phone');
+ await page.setViewportSize({width:844,height:390});
+ d=await state();assert.equal(d.drive.clock,300);assert.equal(d.mini.log.length,0);assert.equal(d.mini.timeouts,3);assert.equal(d.mini.awayScore,0);
  // Equal-possession overtime must still give the visitor its possession after the home TD/PAT.
  await setDrive({clock:.1});await setSession({started:true,running:true});await step(1);d=await state();assert.equal(d.mini.overtime,1);assert.equal(d.drive.ball,75);assert(await page.locator('#fullPunt').isDisabled());
  await finish('TOUCHDOWN',100);await click('breakHuddle');await kick();await settleUnit();d=await state();assert(!d.ended);assert.equal(d.mini.cpu.ball,75);assert.equal(d.mini.possession,'away');
@@ -87,6 +103,19 @@ try{
   await page.waitForFunction(()=>window.bk3dDiagnostics?.().athletes.ready);await page.evaluate(()=>{window.bk3dTest.manualFrames();window.bk3dTest.seed(742)});
   const result=await completeMatch();d=result.state;
   assert.equal(d.drive.clock,0);assert(d.mini.stats.away.plays>0);assert(d.mini.log.length>5);assert(await page.locator('#miniSummary table').isVisible());
+  if(mode==='five-minute'){
+   assert(await filmRoom.isVisible());
+   const moments=await filmRoom.locator('li').count();
+   assert(moments>0&&moments<=3);
+   const scores=await filmRoom.locator('.film-moment-score').allTextContents();
+   assert(scores.length&&scores.every(score=>d.mini.log.some(entry=>entry.film&&score===`JCY ${entry.film.home}–${entry.film.away} OKC`)));
+   assert(await filmRoom.getByRole('heading',{name:'Rematch focus'}).isVisible());
+   await page.getByText('Full game recap',{exact:true}).click();
+   assert(await page.locator('#miniSummary details[open] ol li').count());
+  }else{
+   assert.equal(await filmRoom.count(),0);
+   assert(d.mini.log.every(entry=>!entry.film));
+  }
   await page.screenshot({path:out+'/'+mode+'-complete-final.png'});await verifyRecapScroll();
   const report={mode,actions:result.actions,liveDefense:result.liveDefense,score:d.drive.score,away:d.mini.awayScore,plays:d.mini.stats.away.plays,overtime:d.mini.overtime};completeGames.push(report);console.log('PASS complete normal-control match',JSON.stringify(report));
  }
