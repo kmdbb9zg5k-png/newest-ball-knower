@@ -25,9 +25,9 @@ function renderFilmRoom(config, session, drive) {
       if (scores) heading.append(node('span', `${config.matchup.home.abbr} ${scores.home}–${scores.away} ${config.matchup.away.abbr}`, 'film-moment-score'));
       const clock = entry.overtime ? 'OT' + entry.overtime : miniClock(entry.clock);
       item.append(heading, node('p', `${clock} · ${config.matchup[side].abbr}`, 'film-moment-time'));
-      const detail = entry.reason === 'TURNOVER ON DOWNS' || entry.reason === 'INTERCEPTED'
-        ? `${config.matchup[side].abbr} lost possession`
-        : entry.reason;
+      let detail = entry.reason;
+      if (entry.film?.kind === 'touchdown' && side !== entry.side) detail = 'Punt return touchdown';
+      else if (detail === 'TURNOVER ON DOWNS' || detail === 'INTERCEPTED') detail = `${config.matchup[side].abbr} lost possession`;
       item.append(node('p', detail + (entry.gain == null ? '' : ` · ${entry.gain > 0 ? '+' : ''}${entry.gain} YDS`)));
       list.append(item);
     }

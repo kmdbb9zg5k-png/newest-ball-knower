@@ -183,6 +183,13 @@ fullContinue(s, d);
 fullCpuResult(s, d, config, { pass:true, interception:true, reason:'INTERCEPTED' });
 assert.equal(recap(s, d).moments.at(-1).side, 'away');
 
+s = fullSession('five-minute', true); d = { ...fullInitialDrive(), clock: 5 };
+s.possession = 'away'; s.cpu.ball = 80;
+fullKick(s, d, 'away', 'field-goal', config.matchup.away, () => 0);
+assert(s.result);
+assert.equal(recap(s, d).moments[0].label, 'Lead that held');
+assert.match(recap(s, d).tip, /opponent scored a field goal/);
+
 s = fullSession('arena', true); d = { ...fullInitialDrive('arena'), ball: 80 };
 fullKick(s, d, 'home', 'field-goal', config.matchup.home, () => 0);
 assert.ok(s.log.every(entry => !entry.film), 'Arena replay and result entries keep their existing shape');

@@ -83,8 +83,18 @@ function coachingTip(log, stats) {
   if (homeEvents.some(entry => entry.film.kind === 'field-goal')) {
     return 'You put points up with a field goal. Check the kick distance when a drive stalls in range.';
   }
-  if (log.some(entry => entry.film?.side === 'away' && entry.film.kind === 'touchdown')) {
+  const scoredByAway = kind => log.some(entry => entry.film?.side === 'away' && entry.film.kind === kind);
+  if (scoredByAway('touchdown')) {
     return 'The opponent reached the end zone. Keep a defender between the ball carrier and the goal line before closing for the tackle.';
+  }
+  if (scoredByAway('safety')) {
+    return 'You gave up a safety. When backed up at your goal line, take the quick outlet or a short gain to get out of the end zone.';
+  }
+  if (scoredByAway('field-goal')) {
+    return 'The opponent scored a field goal. When a drive approaches kicking range, protect the line to gain on third down.';
+  }
+  if (homeEvents.some(entry => entry.film.kind === 'safety')) {
+    return 'Your defense scored a safety. When an opponent is backed up, close the escape lane without losing outside contain.';
   }
   return null;
 }
