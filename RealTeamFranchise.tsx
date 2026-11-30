@@ -7,12 +7,22 @@ import {
   ArrowRightLeft,
   Check,
   ClipboardList,
+  FileText,
+  Newspaper,
   Play,
   RotateCcw,
   Users,
   X,
 } from "lucide-react";
-import { FranchiseSeason } from "./FranchiseSeason";
+import { FranchiseSeason, restoreFranchiseNewsSnapshot } from "./FranchiseSeason";
+import { FranchiseNews } from "./FranchiseNews";
+import { FranchiseContractsPanel } from "./FranchiseContractsPanel";
+import { evaluateFranchiseContract, franchiseContractYear, type FranchiseContractOffer } from "./franchiseContracts";
+import { calculateTeamRatings } from "./evaluation";
+import {
+  addFranchiseNewsStory, franchiseCoachFiringStory, franchiseContractStory, franchiseTradeStory, reconcileFranchiseSeasonNews, restoreFranchiseNews,
+  type FranchiseNewsSnapshot, type FranchiseNewsStory,
+} from "./franchiseNews";
 import {
   assignPlayerToFranchiseTeam,
   buildFranchiseTradeResult,
@@ -48,6 +58,7 @@ type RealFranchiseSave = {
   gamePlan: string;
   opponentRosters: Record<string, Player[]>;
   tradeInbox?: GmTradeInbox;
+  newsStories?: FranchiseNewsStory[];
 };
 
 function migrateLegacyDraftPicks(saved: any): FranchiseDraftPick[] {
@@ -89,6 +100,8 @@ function restoreFranchise(): RealFranchiseSave | null {
             return rosters;
           }, {})
         : {};
+    const savedNews = restoreFranchiseNews(saved.newsStories).filter(story => story.teamAbbr === saved.teamAbbr);
+    const seasonNews = restoreFranchiseNewsSnapshot(SOLO_FRANCHISE_SAVE_KEYS.real, teamByAbbr(saved.teamAbbr));
     return {
       version: 5,
       careerId: typeof saved.careerId === 'string' && saved.careerId ? saved.careerId : `legacy:${saved.teamAbbr}`,
@@ -105,6 +118,7 @@ function restoreFranchise(): RealFranchiseSave | null {
           : "Balanced attack",
       opponentRosters,
       tradeInbox: restoreGmTradeInbox(saved.tradeInbox, saved.teamAbbr),
+      newsStories: seasonNews ? reconcileFranchiseSeasonNews(savedNews, seasonNews) : savedNews,
     };
   } catch {
     return null;
@@ -155,7 +169,7 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
     document.addEventListener('keydown', cancel);
     return () => document.removeEventListener('keydown', cancel);
   }, [confirmNewCareer]);
-  const [commandTab, setCommandTab] = useState<"week" | "trade" | "roster">(
+  const [commandTab, setCommandTab] = useState<"week" | "trade" | "roster" | "news" | "contracts">(
     "week",
   );
   const [gamePlan, setGamePlan] = useState(
@@ -177,6 +191,13 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
   const [franchiseYear, setFranchiseYear] = useState(restoredFranchiseYear);
   const [gmWeek, setGmWeek] = useState(restoredGmWeek);
   const [tradeInbox, setTradeInbox] = useState<GmTradeInbox>(() => restored?.tradeInbox ?? emptyGmTradeInbox());
+  const [newsStories, setNewsStories] = useState<FranchiseNewsStory[]>(() => restored?.newsStories ?? []);
+  const onGmNewsSnapshot = useCallback((snapshot: FranchiseNewsSnapshot) => {
+    setNewsStories(current => reconcileFranchiseSeasonNews(current, snapshot));
+  }, []);
+  const onFranchiseCoachReplaced = useCallback((event: Parameters<typeof franchiseCoachFiringStory>[0]) => {
+    setNewsStories(current => addFranchiseNewsStory(current, franchiseCoachFiringStory(event)));
+  }, []);
   const handledOffers = useRef(new Set<string>());
   const onGmWeekChange = useCallback((week: number, year: number) => { setGmWeek(week); setFranchiseYear(year); }, []);
   const team = teamByAbbr(teamAbbr ?? selectedAbbr);
@@ -185,6 +206,15 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
     [teamAbbr],
   );
   const roster = rosterOverride ?? baseRoster;
+  const contractYear = franchiseContractYear(franchiseYear, gmWeek);
+  const contender = useMemo(() => {
+    if (!teamAbbr || !roster.length || commandTab !== 'contracts') return false;
+    const season = restoreFranchiseNewsSnapshot(SOLO_FRANCHISE_SAVE_KEYS.real, team);
+    const latest = season?.weeks.at(-1);
+    return latest && season.weeks.length >= 6
+      ? latest.playoffOdds >= 75
+      : calculateTeamRatings(roster).overall >= 86;
+  }, [commandTab, franchiseYear, gmWeek, roster, team, teamAbbr]);
   const nextDraftYear = franchiseYear + 1;
   const draftInProgress = (() => {
     try { return JSON.parse(localStorage.getItem(`${SOLO_FRANCHISE_SAVE_KEYS.real}:season`) || 'null')?.stage === 'draft'; }
@@ -225,12 +255,13 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
           gamePlan,
           opponentRosters,
           tradeInbox,
+          newsStories,
         } satisfies RealFranchiseSave),
       );
     } catch (error) {
       console.warn("Unable to persist Franchise Command changes", error);
     }
-  }, [careerId, draftPickAssets, gamePlan, opponentRosters, roster, teamAbbr, tradeInbox]);
+  }, [careerId, draftPickAssets, gamePlan, newsStories, opponentRosters, roster, teamAbbr, tradeInbox]);
 
   useEffect(() => {
     if (!teamAbbr || !roster.length) return;
@@ -243,6 +274,48 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
     });
   }, [teamAbbr, roster, leagueRosters, gmWeek, franchiseYear, draftInProgress, tradeInbox.pending]);
 
+  const submitContract = (playerId: string, offer: FranchiseContractOffer) => {
+    if (!teamAbbr || draftInProgress) return 'Contracts reopen when the draft is complete.';
+    try {
+      const rawSave = localStorage.getItem(SOLO_FRANCHISE_SAVE_KEYS.real);
+      const latest = rawSave ? JSON.parse(rawSave) as RealFranchiseSave : null;
+      if (!latest || latest.teamAbbr !== teamAbbr || latest.careerId !== careerId
+        || restoredFranchiseYear() !== franchiseYear || restoredGmWeek() !== gmWeek
+        || JSON.stringify(latest.roster) !== JSON.stringify(roster)) {
+        return 'Your franchise save changed. Reopen Franchise Command to review the current roster and terms.';
+      }
+      const result = evaluateFranchiseContract(latest.roster, playerId, offer, contractYear, contender);
+      if (result.status === 'blocked') return result.reason;
+      const player = latest.roster.find(item => item.id === playerId)!;
+      const detail = result.status === 'signed'
+        ? `${player.name} signed for ${offer.years} ${offer.years === 1 ? 'year' : 'years'} at $${offer.annualSalary.toFixed(2)}M annually, ${offer.guaranteePct}% guaranteed.`
+        : `${player.name} rejected the offer. The agent is seeking $${result.counter.annualSalary.toFixed(2)}M annually for ${result.counter.years} years and ${result.counter.guaranteePct}% guaranteed.`;
+      const nextNews = addFranchiseNewsStory(
+        restoreFranchiseNews(latest.newsStories),
+        franchiseContractStory({
+          id: playerId,
+          year: franchiseYear,
+          week: gmWeek,
+          teamAbbr,
+          teamName: team.name,
+          playerName: player.name,
+          status: result.status === 'signed' ? 'agreed' : 'disputed',
+          detail,
+        }),
+      );
+      localStorage.setItem(SOLO_FRANCHISE_SAVE_KEYS.real, JSON.stringify({
+        ...latest,
+        roster: result.status === 'signed' ? result.roster : latest.roster,
+        newsStories: nextNews,
+      } satisfies RealFranchiseSave));
+      setNewsStories(nextNews);
+      if (result.status === 'signed') setRosterOverride(result.roster);
+      return detail;
+    } catch {
+      return 'The contract decision could not be saved. Your roster and cap are unchanged. Try again.';
+    }
+  };
+
   const respondToIncomingTrade = (accept: boolean) => {
     const offer = tradeInbox.pending;
     if (!offer || !teamAbbr || handledOffers.current.has(offer.id) || tradeInbox.decisions.some(item => item.id === offer.id)) return;
@@ -251,12 +324,19 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
     const nextInbox = finishGmTradeOffer(tradeInbox, offer, accept ? 'accepted' : 'declined');
     const nextRoster = result?.userRoster ?? roster;
     const nextOpponents = result ? { ...opponentRosters, [offer.partner]: result.partnerRoster } : opponentRosters;
+    const incoming = result ? leagueRosters[offer.partner]?.find(player => player.id === offer.incomingId) : undefined;
+    const outgoing = result ? roster.find(player => player.id === offer.outgoingId) : undefined;
+    const nextNewsStories = incoming && outgoing ? addFranchiseNewsStory(newsStories, franchiseTradeStory({
+      id: offer.id, year: offer.year, week: offer.week, teamAbbr, teamName: team.name,
+      partner: teamByAbbr(offer.partner), incoming, outgoing: [outgoing],
+    })) : newsStories;
     // Save all sides of the decision together before applying it to the UI.
     try {
-      localStorage.setItem(SOLO_FRANCHISE_SAVE_KEYS.real, JSON.stringify({ version: 5, careerId, teamAbbr, roster: nextRoster, draftPickAssets, gamePlan, opponentRosters: nextOpponents, tradeInbox: nextInbox } satisfies RealFranchiseSave));
+      localStorage.setItem(SOLO_FRANCHISE_SAVE_KEYS.real, JSON.stringify({ version: 5, careerId, teamAbbr, roster: nextRoster, draftPickAssets, gamePlan, opponentRosters: nextOpponents, tradeInbox: nextInbox, newsStories: nextNewsStories } satisfies RealFranchiseSave));
     } catch { throw new Error('Your decision could not be saved. Try again before leaving this page.'); }
     handledOffers.current.add(offer.id);
     setTradeInbox(nextInbox);
+    setNewsStories(nextNewsStories);
     if (result) { setRosterOverride(nextRoster); setOpponentRosters(nextOpponents); }
     setMessage(accept ? `Trade completed with ${teamByAbbr(offer.partner).name}. Both rosters are updated.` : `You declined ${teamByAbbr(offer.partner).name}'s offer. Your roster is unchanged.`);
   };
@@ -265,7 +345,7 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
     const choices = gmTradeCounterOptions(tradeInbox.pending, teamAbbr, roster, leagueRosters, gmWeek, franchiseYear, draftInProgress);
     if (!choices.some(choice => choice.id === counter.id)) throw new Error('That counter is no longer available. Review the current offer.');
     const nextInbox = counterGmTradeOffer(tradeInbox, counter);
-    try { localStorage.setItem(SOLO_FRANCHISE_SAVE_KEYS.real, JSON.stringify({ version: 5, careerId, teamAbbr, roster, draftPickAssets, gamePlan, opponentRosters, tradeInbox: nextInbox } satisfies RealFranchiseSave)); }
+    try { localStorage.setItem(SOLO_FRANCHISE_SAVE_KEYS.real, JSON.stringify({ version: 5, careerId, teamAbbr, roster, draftPickAssets, gamePlan, opponentRosters, tradeInbox: nextInbox, newsStories } satisfies RealFranchiseSave)); }
     catch { throw new Error('Your counter could not be saved. Try again.'); }
     handledOffers.current.add(tradeInbox.pending.id);
     setTradeInbox(nextInbox);
@@ -334,6 +414,8 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
     setFranchiseYear(2026);
     setGmWeek(1);
     setTradeInbox(emptyGmTradeInbox());
+    setNewsStories([]);
+    setCommandTab("week");
     handledOffers.current.clear();
     setGamePlan("Balanced attack");
     setOpponentRosters({});
@@ -355,6 +437,8 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
     setFranchiseYear(2026);
     setGmWeek(1);
     setTradeInbox(emptyGmTradeInbox());
+    setNewsStories([]);
+    setCommandTab("week");
     handledOffers.current.clear();
     setGamePlan("Balanced attack");
     setOpponentRosters({});
@@ -366,7 +450,14 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
     return (
       <BroadcastStage scene="suite" page="franchise" quiet={seasonOpen} className="relative">
         {resetConfirmation}
-        <div className="mx-auto flex max-w-6xl justify-end px-4 pt-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap justify-end gap-2 px-4 pt-4">
+        <button
+          type="button"
+          onClick={() => { setCommandTab("news"); setSeasonOpen(false); }}
+          className="flex min-h-11 items-center gap-2 rounded-full border border-white/10 bg-black/90 px-4 text-xs font-black"
+        >
+          <Newspaper size={15} aria-hidden="true" /> LEAGUE NEWS
+        </button>
         <button
           type="button"
           onClick={() => setConfirmNewCareer(true)}
@@ -388,6 +479,8 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
           onDraftPickAssetsChange={setDraftPickAssets}
           onSeasonYearChange={setFranchiseYear}
           onGmWeekChange={onGmWeekChange}
+          onGmNewsSnapshot={onGmNewsSnapshot}
+          onFranchiseCoachReplaced={onFranchiseCoachReplaced}
           gmEvents={gmEvents}
           gmAlertScopeKey={`${SOLO_FRANCHISE_SAVE_KEYS.real}:${team.abbr}:${careerId}`}
         />
@@ -477,24 +570,29 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
           ? `the ${pick.originalTeam} ${ordinal(pick.round)}-round pick`
           : "a draft pick";
       });
-      setRosterOverride(result.userRoster);
-      setOpponentRosters((current) => ({
-        ...current,
-        [tradePartner]: result.partnerRoster,
-      }));
-      setDraftPickAssets((picks) =>
-        transferFranchiseDraftPicks(
-          ensureFranchiseDraftYear(
-            picks,
-            nextDraftYear,
-            SOLO_TEAM_THEMES.map((item) => item.abbr),
-          ),
-          team.abbr,
-          tradePartner,
-          nextDraftYear,
-          outgoingPicks,
-        ),
+      const nextOpponents = { ...opponentRosters, [tradePartner]: result.partnerRoster };
+      const nextDraftPicks = transferFranchiseDraftPicks(
+        ensureFranchiseDraftYear(draftPickAssets, nextDraftYear, SOLO_TEAM_THEMES.map(({ abbr }) => abbr)),
+        team.abbr, tradePartner, nextDraftYear, outgoingPicks,
       );
+      const nextNewsStories = addFranchiseNewsStory(newsStories, franchiseTradeStory({
+        id: globalThis.crypto?.randomUUID?.() ?? `builder-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        year: franchiseYear, week: gmWeek, teamAbbr, teamName: team.name,
+        partner: teamByAbbr(tradePartner), incoming: tradeTarget, outgoing: outgoingPlayers, picks: pickNames,
+      }));
+      try {
+        localStorage.setItem(SOLO_FRANCHISE_SAVE_KEYS.real, JSON.stringify({
+          version: 5, careerId, teamAbbr, roster: result.userRoster, draftPickAssets: nextDraftPicks,
+          gamePlan, opponentRosters: nextOpponents, tradeInbox, newsStories: nextNewsStories,
+        } satisfies RealFranchiseSave));
+      } catch {
+        setMessage('This trade could not be saved. Try again before leaving this page.');
+        return;
+      }
+      setRosterOverride(result.userRoster);
+      setOpponentRosters(nextOpponents);
+      setDraftPickAssets(nextDraftPicks);
+      setNewsStories(nextNewsStories);
       setMessage(
         `${tradePartner} accepted ${[...outgoingNames, ...pickNames].join(", ")} for ${tradeTarget.name}. Both rosters were updated.`,
       );
@@ -540,19 +638,23 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
               </div>
             </div>
           </section>
-          <nav aria-label="GM career sections" className="bk-gm-tabs sticky top-0 z-20 mt-3 grid grid-cols-3 gap-2 rounded-2xl border border-white/10 bg-black/90 p-2 backdrop-blur">
+          <nav aria-label="GM career sections" className="bk-gm-tabs sticky top-0 z-20 mt-3 flex flex-wrap gap-1 rounded-2xl border border-white/10 bg-black/90 p-2 backdrop-blur sm:gap-2">
             {(
               [
                 ["week", "THIS WEEK", ClipboardList],
                 ["trade", "TRADE CENTER", ArrowRightLeft],
                 ["roster", "ROSTER", Users],
+                ["contracts", "CONTRACTS", FileText],
+                ["news", "NEWS", Newspaper],
               ] as const
             ).map(([id, label, Icon]) => (
               <button
                 key={id}
+                type="button"
+                aria-pressed={commandTab === id}
                 disabled={id === 'trade' && draftInProgress}
                 onClick={() => setCommandTab(id)}
-                className={`min-h-12 rounded-xl text-[10px] font-black ${commandTab === id ? "bg-emerald-300 text-black" : "bg-white/[.04] text-zinc-400"}`}
+                className={`min-h-12 flex-1 basis-16 rounded-xl px-1 text-[10px] font-black ${commandTab === id ? "bg-emerald-300 text-black" : "bg-white/[.04] text-zinc-400"}`}
                 title={id === 'trade' && draftInProgress ? 'Finish the active rookie draft before trading picks.' : undefined}
               >
                 <Icon className="mx-auto mb-1 h-4 w-4" />
@@ -607,6 +709,11 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
                 {gmWeek > 1 ? "CONTINUE SEASON" : "START SEASON"}
               </button>
             </section>
+          )}
+          {commandTab === "news" && <FranchiseNews stories={newsStories} />}
+          {commandTab === "contracts" && (
+            <FranchiseContractsPanel roster={roster} year={contractYear} contender={contender}
+              draftInProgress={draftInProgress} onOffer={submitContract} />
           )}
           {commandTab === "trade" && (
             <section className="mt-3 rounded-[2rem] border border-white/10 bg-[#10151d] p-4 sm:p-6">

@@ -16,7 +16,7 @@ const GROUP_POSITIONS: Record<DraftPositionGroup, string[]> = {
   P: ['P'],
 };
 
-export function getDraftPositionGroup(player: Player): DraftPositionGroup | null {
+export function getDraftPositionGroup(player: Pick<Player, 'position'>): DraftPositionGroup | null {
   const entry = (Object.entries(GROUP_POSITIONS) as [DraftPositionGroup, string[]][])
     .find(([, positions]) => positions.includes(player.position));
   return entry?.[0] ?? null;

@@ -11,7 +11,7 @@ import {SoloPortrait,useSoloRecords} from './solo/SoloPresentation';
 import { FranchiseCombine } from './combine/CombineLauncher';
 import {BroadcastStage,BroadcastMasthead} from './BroadcastScene';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, Play, RotateCcw, Trophy, Users } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Play, RotateCcw, Trophy } from 'lucide-react';
 import { calculateTeamRatings } from './evaluation';
 import { simulateGame } from './simulation';
 import {
@@ -24,15 +24,35 @@ import {
   SoloDifficulty,
   SoloWeek,
 } from './soloSeasonEngine';
-import { buildFranchiseRookieClass, buildSoloTeamRoster, franchisePlayoffHomeField, isValidFranchisePlayoffField, FranchiseRookieProspect, franchiseSchedule, makeFranchiseOpponent, replaceFranchisePlayersWithRookies, SOLO_FRANCHISE_SAVE_KEYS } from './soloFranchiseEngine';
+import { buildSoloTeamRoster, franchisePlayoffHomeField, isValidFranchisePlayoffField, franchiseSchedule, makeFranchiseOpponent, replaceFranchisePlayersWithRookies, SOLO_FRANCHISE_SAVE_KEYS } from './soloFranchiseEngine';
 import { TeamTheme } from './teamTheme';
 import { SOLO_TEAM_THEMES, soloTeamLogoUrl } from './soloUniverse';
 import { LeagueMember, Player, TeamRatings } from './types';
-import { ensureFranchiseDraftYear, FranchiseDraftPick, ownedFranchiseDraftRounds } from './franchiseDraftPicks';
+import { ensureFranchiseDraftYear, FranchiseDraftPick } from './franchiseDraftPicks';
+import { FranchiseRookieDraftBoard } from './FranchiseRookieDraftBoard';
+import {
+  buildFranchiseRookieClass,
+  buildFranchiseRookieDraftOrder,
+  canAddFranchiseRookie,
+  developFranchiseRookies,
+  franchiseRookieDraftBoard,
+  franchiseRookieToPlayer,
+  restoreFranchiseRookiePicks,
+  type FranchiseRookieProspect,
+} from './franchiseRookieDraft';
 import { FranchiseInteractionCenter } from './FranchiseInteractionCenter';
 import { FranchiseCoachingPanel } from './FranchiseCoachingPanel';
-import { hireFranchiseCoach } from './franchiseCoaching';
+import { franchiseCoachReplacement, hireFranchiseCoach, rewindFranchiseCoachingSeason, type FranchiseCoachReplacement } from './franchiseCoaching';
+import { FranchiseHistory } from './FranchiseHistory';
+import {
+  advanceFranchiseHistory,
+  recordFranchiseSeason,
+  restoreFranchiseHistory,
+  summarizeFranchiseSeason,
+  type FranchiseSeasonSummary,
+} from './franchiseHistoryArchive';
 import { GmEventAlerts, type GmImportantEvent } from './GmEventAlerts';
+import type { FranchiseNewsSnapshot } from './franchiseNews';
 import {
   createFranchiseInteractions,
   advanceFranchiseInteractionSeason,
@@ -49,7 +69,7 @@ import {
 } from './franchiseInteractions';
 
 type PlayoffResult = { round: string; opponent: string; you: number; them: number; won: boolean };
-type CompletedSeason = { year: number; wins: number; losses: number; finish: string; champion: boolean; leaders: ReturnType<typeof buildAwards> };
+type CompletedSeason = FranchiseSeasonSummary;
 type SeasonStage = 'regular' | 'playoffs' | 'finished' | 'draft';
 type RookieProspect = FranchiseRookieProspect;
 type Conference = 'AFC' | 'NFC';
@@ -85,6 +105,8 @@ type Props = {
   gmEvents?: GmImportantEvent[];
   gmAlertScopeKey?: string;
   onGmWeekChange?: (week: number, year: number) => void;
+  onGmNewsSnapshot?: (snapshot: FranchiseNewsSnapshot) => void;
+  onFranchiseCoachReplaced?: (event: FranchiseCoachReplacement & { teamAbbr: string; teamName: string }) => void;
 };
 
 const EASTERN_CONFERENCE = new Set(SOLO_TEAM_THEMES.slice(0, 16).map(team => team.abbr));
@@ -179,6 +201,16 @@ function restoreSeason(key: string) {
   }
 }
 
+export function restoreFranchiseNewsSnapshot(saveKey: string, team: TeamTheme): FranchiseNewsSnapshot | null {
+  const saved = restoreSeason(`${saveKey}:season`);
+  if (!saved || (saved.teamAbbr && saved.teamAbbr !== team.abbr)) return null;
+  return {
+    year: Number.isInteger(saved.year) && saved.year >= 2026 ? saved.year : 2026,
+    team, teams: SOLO_TEAM_THEMES, weeks: saved.weeks, playoffs: saved.playoffs,
+    playoffField: isValidFranchisePlayoffField(saved.playoffField) ? saved.playoffField : [],
+  };
+}
+
 export const FranchiseSeason: React.FC<Props> = ({
   title,
   userTeam,
@@ -202,6 +234,8 @@ export const FranchiseSeason: React.FC<Props> = ({
   gmEvents,
   gmAlertScopeKey,
   onGmWeekChange,
+  onGmNewsSnapshot,
+  onFranchiseCoachReplaced,
 }) => {
   const seasonKey = `${saveKey}:season`;
   const decisionMode = saveKey === SOLO_FRANCHISE_SAVE_KEYS.player ? 'player'
@@ -217,9 +251,6 @@ export const FranchiseSeason: React.FC<Props> = ({
     : savedRoster;
   const seedRoster=careerStartYear?seedRosterRaw.map(p=>p.id===myPlayerId?{...p,salary:roster.find(r=>r.id===myPlayerId)?.salary??p.salary,ratingSeason:careerStartYear}:p):seedRosterRaw;
   const restoredYear = Number.isInteger(restored?.year) && restored.year >= 2026 ? restored.year : careerStartYear||2026;
-  const restoredClassIds = new Set(buildFranchiseRookieClass(restoredYear + 1).map(prospect => prospect.id));
-  const restoredDraftIsCurrent = Array.isArray(restored?.draftedProspects)
-    && restored.draftedProspects.every((prospect: RookieProspect) => restoredClassIds.has(prospect.id));
   const [stage, setStage] = useState<SeasonStage>(() => restored?.stage ?? 'regular');
   const [weeks, setWeeks] = useState<SoloWeek[]>(() => restored?.weeks ?? []);
   const [playoffs, setPlayoffs] = useState<PlayoffResult[]>(() => restored?.playoffs ?? []);
@@ -230,10 +261,15 @@ export const FranchiseSeason: React.FC<Props> = ({
       season.leaders.every(leader => leader && typeof leader.award === 'string' && typeof leader.winner === 'string'),
     ) : [],
   );
+  const [franchiseHistory, setFranchiseHistory] = useState(() => decisionMode === 'real'
+    ? restoreFranchiseHistory(restored?.franchiseHistory, userTeam.abbr, completedSeasons)
+    : undefined);
   const [injuries, setInjuries] = useState<InjuryEvent[]>(() => restored?.injuries ?? []);
   const [message, setMessage] = useState(() => restored?.message ?? 'Week 1 is ready.');
-  const [draftRound, setDraftRound] = useState<number>(() => restoredDraftIsCurrent ? restored?.draftRound ?? 1 : 1);
-  const [draftedProspects, setDraftedProspects] = useState<RookieProspect[]>(() => restoredDraftIsCurrent ? restored?.draftedProspects ?? [] : []);
+  const [draftedProspects, setDraftedProspects] = useState<RookieProspect[]>(() =>
+    restored?.stage === 'draft' ? restoreFranchiseRookiePicks(restored.draftedProspects, buildFranchiseRookieClass(restoredYear + 1)) : [],
+  );
+  const lastDraftPick = useRef(0);
   const [seasonRoster, setSeasonRoster] = useState<Player[]>(() => seedRoster);
   const [interactionState, setInteractionState] = useState<FranchiseInteractionState>(() => {
     const restoredInteractions = restored?.interactions;
@@ -244,7 +280,10 @@ export const FranchiseSeason: React.FC<Props> = ({
   const [playoffField, setPlayoffField] = useState<PlayoffSeed[]>(() => isValidFranchisePlayoffField(restored?.playoffField) ? restored.playoffField : []);
   const [year, setYear] = useState<number>(restoredYear);
   const reportedCareerYear=useRef(restoredYear);
-  const combineProspects = useMemo(() => buildFranchiseRookieClass(year + 1).map(p => ({ ...p, id: `franchise-rookie-${year + 1}-${p.id}` })), [year]);
+  const rookieClass = useMemo(() => buildFranchiseRookieClass(year + 1), [year]);
+  const combineProspects = useMemo(() => rookieClass.slice(0, 24).map(
+    prospect => ({ ...prospect, id: `franchise-rookie-${year + 1}-${prospect.id}` }),
+  ), [rookieClass, year]);
   const [isSimulating, setIsSimulating] = useState(false);
   const simulationLock = useRef(false);
   const schedule = useMemo(() => {
@@ -272,6 +311,9 @@ export const FranchiseSeason: React.FC<Props> = ({
   useEffect(() => {
     if (gmAlertsEnabled) setInteractionState(current => syncFranchiseInteractions(current, activeRoster));
   }, [gmAlertsEnabled, activeRoster]);
+  useEffect(() => {
+    onGmNewsSnapshot?.({ year, team: userTeam, teams: SOLO_TEAM_THEMES, weeks, playoffs, playoffField });
+  }, [onGmNewsSnapshot, year, userTeam, weeks, playoffs, playoffField]);
   useSoloRecords(activeRoster,weeks,interactionState,year);
   const ratings = useMemo(() => ratingsWithFranchiseMorale(calculateTeamRatings(activeRoster), interactionState, activeRoster), [activeRoster, interactionState]);
   const wins = weeks.filter(week => week.won).length;
@@ -288,9 +330,18 @@ export const FranchiseSeason: React.FC<Props> = ({
   const currentOpponent = schedule[Math.min(weeks.length, schedule.length - 1)];
   const allLines = weeks.flatMap(week => week.playerLines ?? []);
   const awards = useMemo(() => buildAwards(allLines), [weeks]);
-  const ownedDraftRounds = useMemo(() => draftPickAssets === undefined
-    ? [1, 2, 3, 4, 5, 6, 7]
-    : ownedFranchiseDraftRounds(draftPickAssets, userTeam.abbr, year + 1), [draftPickAssets, userTeam.abbr, year]);
+  const rookieDraftOrder = useMemo(() => buildFranchiseRookieDraftOrder(
+    year + 1, userTeam.abbr, wins, SOLO_TEAM_THEMES.map(team => team.abbr), draftPickAssets,
+  ), [draftPickAssets, userTeam.abbr, wins, year]);
+  const ownedDraftPicks = rookieDraftOrder.filter(pick => pick.ownerTeam === userTeam.abbr);
+  const draftBoard = useMemo(() => stage === 'draft'
+    ? franchiseRookieDraftBoard(rookieClass, rookieDraftOrder, userTeam.abbr, draftedProspects)
+    : null,
+  [draftedProspects, rookieClass, rookieDraftOrder, stage, userTeam.abbr]);
+  const seasonSummary = useMemo(() => summarizeFranchiseSeason(year, weeks, playoffs, awards), [year, weeks, playoffs, awards]);
+  const displayedHistory = useMemo(() => franchiseHistory && (stage === 'finished' || stage === 'draft')
+    ? recordFranchiseSeason(franchiseHistory, seasonSummary, weeks, playoffs, seasonRoster, interactionState.coaching)
+    : franchiseHistory, [franchiseHistory, stage, seasonSummary, weeks, playoffs, seasonRoster, interactionState.coaching]);
 
   useEffect(() => {
     if (!onDraftPickAssetsChange || draftPickAssets === undefined) return;
@@ -300,11 +351,11 @@ export const FranchiseSeason: React.FC<Props> = ({
 
   useEffect(() => {
     try {
-      localStorage.setItem(seasonKey, JSON.stringify({ version: 2, teamAbbr:userTeam.abbr, stage, weeks, playoffs, completedSeasons, injuries, message, draftRound, draftedProspects, roster: seasonRoster, playoffField, year, interactions: interactionState }));
+      localStorage.setItem(seasonKey, JSON.stringify({ version: 2, teamAbbr:userTeam.abbr, stage, weeks, playoffs, completedSeasons, injuries, message, draftedProspects: draftedProspects.map(prospect => prospect.id), roster: seasonRoster, playoffField, year, interactions: interactionState, franchiseHistory }));
     } catch (error) {
       console.warn('Unable to save franchise season', error);
     }
-  }, [seasonKey, stage, weeks, playoffs, completedSeasons, injuries, message, draftRound, draftedProspects, seasonRoster, playoffField, year, interactionState]);
+  }, [seasonKey, stage, weeks, playoffs, completedSeasons, injuries, message, draftedProspects, seasonRoster, playoffField, year, interactionState, franchiseHistory]);
 
   useEffect(() => {
     const applyMoment = (event: Event) => {
@@ -465,36 +516,43 @@ export const FranchiseSeason: React.FC<Props> = ({
   };
 
   const resetSeason = () => {
-    if (simulationLock.current || (weeks.length > 0 && !window.confirm(`Restart the ${year} season? This clears its games and playoff results.`))) return;
+    const clears = interactionState.coaching ? 'games, playoff results and head coach changes' : 'games and playoff results';
+    if (simulationLock.current || (weeks.length > 0 && !window.confirm(`Restart the ${year} season? This clears its ${clears}.`))) return;
     setStage('regular');
     setWeeks([]);
     setPlayoffs([]);
     setInjuries([]);
     setMessage('Week 1 is ready.');
     setPlayoffField([]);
-    setInteractionState({ ...createFranchiseInteractions(roster, 1, myPlayerId), season: year });
+    const restarted = createFranchiseInteractions(roster, 1, myPlayerId);
+    const games = [...weeks, ...playoffs.map((game, index) => ({ week: 18 + index, won: game.won }))];
+    setInteractionState({ ...restarted, season: year, coaching: rewindFranchiseCoachingSeason(interactionState.coaching, year, games) });
   };
 
   const startDraft = () => {
-    if (!ownedDraftRounds.length) {
+    if (!ownedDraftPicks.length) {
       finishDraft([]);
       return;
     }
-    setDraftRound(ownedDraftRounds[0]);
+    lastDraftPick.current = 0;
     setDraftedProspects([]);
     setStage('draft');
-    setMessage(`Your scouts are ready. You own ${ownedDraftRounds.length} pick${ownedDraftRounds.length === 1 ? '' : 's'} in this draft.`);
+    setMessage(`Your scouts are ready. You own ${ownedDraftPicks.length} pick${ownedDraftPicks.length === 1 ? '' : 's'} in this draft.`);
   };
 
   const finishDraft = (selected: RookieProspect[]) => {
     const nextYear = year + 1;
-    const rookies = selected.map((player, index) => rookieToPlayer(player, userTeam, ownedDraftRounds[index] ?? index + 1, nextYear));
-    const nextRoster = replaceFranchisePlayersWithRookies(seasonRoster, rookies);
+    const rookies = selected.slice(0, ownedDraftPicks.length).map((prospect, index) =>
+      franchiseRookieToPlayer(prospect, userTeam, ownedDraftPicks[index]),
+    );
+    const offseason = displayedHistory && weeks.length === 17
+      ? advanceFranchiseHistory(displayedHistory, seasonRoster, year) : undefined;
+    const veterans = developFranchiseRookies(offseason?.roster ?? seasonRoster, nextYear);
+    const nextRoster = replaceFranchisePlayersWithRookies(veterans, rookies);
+    if (offseason) setFranchiseHistory(offseason.history);
+    const signed = rookies.filter(rookie => nextRoster.some(player => player.id === rookie.id));
     if (weeks.length === 17) {
-      const lastRound = playoffs.at(-1);
-      const champion = lastRound?.round === 'LEGACY BOWL' && lastRound.won;
-      const finish = champion ? 'Legacy Bowl champion' : lastRound ? `${lastRound.round} · ${lastRound.you}–${lastRound.them} vs ${lastRound.opponent}` : 'Missed the playoffs';
-      setCompletedSeasons(current => [{ year, wins, losses, finish, champion, leaders: awards }, ...current.filter(season => season.year !== year)]);
+      setCompletedSeasons(current => [seasonSummary, ...current.filter(season => season.year !== year)]);
     }
     setSeasonRoster(nextRoster);
     onRosterChange?.(nextRoster);
@@ -507,22 +565,24 @@ export const FranchiseSeason: React.FC<Props> = ({
     onSeasonYearChange?.(nextYear);
     if (draftPickAssets !== undefined) onDraftPickAssetsChange?.(ensureFranchiseDraftYear(draftPickAssets, nextYear + 1, SOLO_TEAM_THEMES.map(team => team.abbr)));
     setStage('regular');
-    setDraftRound(1);
-    setMessage(selected.length
-      ? `Draft complete — ${selected.map(player => player.name).join(', ')} join your franchise. The ${nextYear} season is ready.`
-      : `You did not own a pick in the ${nextYear} draft. The ${nextYear} season is ready.`);
+    setDraftedProspects([]);
+    setMessage(signed.length
+      ? `Draft complete. Rookie camp ratings: ${signed.map(player => `${player.name} ${player.ovr} OVR`).join(', ')}. The ${nextYear} season is ready.`
+      : `No rookies joined in the ${nextYear} draft. The season is ready.`);
   };
 
   const selectProspect = (prospect: RookieProspect) => {
+    const pick = draftBoard?.currentPick;
+    if (!pick || pick.overall === lastDraftPick.current || !draftBoard.available.includes(prospect)
+      || !canAddFranchiseRookie(seasonRoster, draftedProspects, prospect)) return;
+    lastDraftPick.current = pick.overall;
     const next = [...draftedProspects, prospect];
-    setDraftedProspects(next);
-    const pickIndex = draftedProspects.length;
-    if (pickIndex >= ownedDraftRounds.length - 1) {
+    if (next.length === ownedDraftPicks.length) {
       finishDraft(next);
       return;
     }
-    setDraftRound(ownedDraftRounds[pickIndex + 1]);
-    setMessage(`${prospect.name} is the pick. CPU teams simulated forward to your next selection.`);
+    setDraftedProspects(next);
+    setMessage(`${prospect.name} is the pick. The board has advanced to your next selection.`);
   };
 
   const hireCoach = (id: string) => {
@@ -532,6 +592,15 @@ export const FranchiseSeason: React.FC<Props> = ({
       return coaching ? { ...current, coaching } : current;
     });
   };
+  const reportedCoachReplacement = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!onFranchiseCoachReplaced) return;
+    const event = franchiseCoachReplacement(interactionState.coaching);
+    if (!event || reportedCoachReplacement.current === event.coachId) return;
+    reportedCoachReplacement.current = event.coachId;
+    onFranchiseCoachReplaced({ ...event, teamAbbr: userTeam.abbr, teamName: userTeam.name });
+  }, [interactionState.coaching, onFranchiseCoachReplaced, userTeam.abbr, userTeam.name]);
+
   const respondToScenario = (choiceId: string) => {
     setInteractionState(current => respondToFranchiseScenario(current, choiceId, activeRoster));
   };
@@ -577,13 +646,8 @@ export const FranchiseSeason: React.FC<Props> = ({
 
   useEffect(() => {
     if (stage !== 'draft') return;
-    if (draftedProspects.length >= ownedDraftRounds.length) {
-      finishDraft(draftedProspects.slice(0, ownedDraftRounds.length));
-      return;
-    }
-    const nextOwnedRound = ownedDraftRounds[draftedProspects.length];
-    if (nextOwnedRound !== undefined && draftRound !== nextOwnedRound) setDraftRound(nextOwnedRound);
-  }, [stage, draftedProspects.length, ownedDraftRounds.length]);
+    if (draftedProspects.length >= ownedDraftPicks.length) finishDraft(draftedProspects);
+  }, [stage, draftedProspects.length, ownedDraftPicks.length]);
 
   return (
     <BroadcastStage scene="field" page="season" quiet={true} className="min-h-[100dvh] bg-transparent px-4 pb-10 pt-4 text-white sm:px-8">
@@ -612,6 +676,7 @@ export const FranchiseSeason: React.FC<Props> = ({
             <SoloCareerDecision key={careerKey} mode={decisionMode} timing={{ season: year, week: weeks.length + 1 }} />
           )}
           {!myPlayerId && !livingCareer && (stage === 'regular' || stage === 'playoffs' || stage === 'finished') && <FranchiseCoachingPanel value={interactionState.coaching} year={year} week={stage === 'regular' ? weeks.length + 1 : 18} disabled={isSimulating || stage !== 'regular'} onHire={hireCoach} />}
+          {displayedHistory && <FranchiseHistory history={displayedHistory} coaching={interactionState.coaching} />}
           {stage === 'regular' || stage === 'playoffs' ? <FranchiseInteractionCenter state={interactionState} roster={activeRoster} onRespond={respondToScenario} onUpgrade={applyUpgrade} onReadAll={readAllNotifications} fullScreenDecisions={gmAlertsEnabled} /> : null}
 
         {stage === 'regular' ? (
@@ -713,8 +778,18 @@ export const FranchiseSeason: React.FC<Props> = ({
           </div>
         ) : null}
 
-        {stage === 'draft' ? <>{gmAlertsEnabled && <GmArtwork scene="draft" />}{decisionMode === 'fantasy' && <SectionArtwork kind="draftNight" compact eyebrow="Offseason rookie draft" />}<OffseasonDraft year={year + 1} round={draftRound} wins={wins} selected={draftedProspects} ownedRounds={ownedDraftRounds} onSelect={selectProspect} /></> : null}
-        {completedSeasons.length > 0 && <details className="mt-5 rounded-2xl border border-white/10 bg-[#10151d] px-4">
+        {stage === 'draft' ? <>{gmAlertsEnabled && <GmArtwork scene="draft" />}{decisionMode === 'fantasy' && <SectionArtwork kind="draftNight" compact eyebrow="Offseason rookie draft" />}{draftBoard?.currentPick && <FranchiseRookieDraftBoard
+          key={draftBoard.currentPick.overall}
+          year={year + 1}
+          pick={draftBoard.currentPick}
+          available={draftBoard.available.filter(prospect => canAddFranchiseRookie(seasonRoster, draftedProspects, prospect))}
+          selected={draftedProspects}
+          ownedPicks={ownedDraftPicks}
+          cpuPicks={draftBoard.cpuPicks}
+          onSelect={selectProspect}
+          onFinish={() => finishDraft(draftedProspects)}
+        />}</> : null}
+        {!displayedHistory && completedSeasons.length > 0 && <details className="mt-5 rounded-2xl border border-white/10 bg-[#10151d] px-4">
           <summary className="min-h-12 cursor-pointer py-3.5 font-black">Season history</summary>
           <ul className="space-y-3 pb-4">
             {completedSeasons.map(season => <li key={season.year} className="rounded-xl border border-white/10 p-3">
@@ -752,48 +827,3 @@ const SeasonPanel = ({ title, children }: { title: string; children: React.React
     {children}
   </div>
 );
-
-const rookieToPlayer = (prospect: RookieProspect, team: TeamTheme, round: number, year: number): Player => {
-  const overall = Math.max(68, Math.min(84, prospect.grade - 10));
-  return {
-    id: `franchise-rookie-${year}-${prospect.id}`,
-    playerId: `franchise-rookie-${year}-${prospect.id}`,
-    teamId: team.abbr,
-    team: team.abbr,
-    teamAbbreviation: team.abbr,
-    teamCity: team.name.split(' ').slice(0, -1).join(' '),
-    teamName: team.name,
-    name: prospect.name,
-    fullName: prospect.name,
-    position: prospect.position as Player['position'],
-    age: 22,
-    experience: 0,
-    starter: false,
-    active: true,
-    ovr: overall,
-    overall: overall,
-    overallRating: overall,
-    ratingSource: 'Ball Knower Rookie Draft',
-    ratingSeason: year,
-    salary: Number(Math.max(.9, 5.8 - round * .7).toFixed(1)),
-    salaryType: 'estimated',
-    archetype: `${prospect.school} rookie`,
-    attributes: { athleticism: overall, footballIQ: Math.max(64, overall - 3) },
-  };
-};
-
-const rookieArtPlayer = (prospect:RookieProspect, year:number) => ({
-  id:`franchise-rookie-${year}-${prospect.id}`,
-  name:prospect.name,
-  position:prospect.position,
-  team:'FA',
-  teamName:'Ball Knower Draft Class',
-  age:22,
-});
-
-const OffseasonDraft = ({ year, round, wins, selected, ownedRounds, onSelect }: { year: number; round: number; wins: number; selected: RookieProspect[]; ownedRounds: number[]; onSelect: (prospect: RookieProspect) => void }) => {
-  const draftSlot = Math.max(1, Math.min(32, 4 + wins * 2));
-  const available = buildFranchiseRookieClass(year).filter(prospect => !selected.some(player => player.id === prospect.id));
-  const cpuBefore = Math.max(0, draftSlot - 1);
-  return <div className="grid gap-4 lg:grid-cols-[1fr_19rem]"><section className="rounded-[2rem] border border-[var(--bk-team-accent)]/25 bg-[#10151d] p-5 sm:p-7"><div className="flex items-center gap-3 text-[var(--bk-team-accent)]"><Users/><span className="text-[10px] font-black tracking-[.24em]">LIVE 32-TEAM ROOKIE DRAFT</span></div><h2 className="mt-2 text-4xl font-black">YOU'RE ON THE CLOCK</h2><p className="mt-2 text-sm text-zinc-400">Round {round}, Pick {draftSlot}. The {cpuBefore} teams ahead of you have already simulated their selections. Your owned rounds: {ownedRounds.join(', ')}.</p><div className="mt-5 grid gap-2 sm:grid-cols-2">{available.map(prospect => <button key={prospect.id} onClick={() => onSelect(prospect)} className="flex min-h-20 items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/20 p-3 text-left hover:border-[var(--bk-team-accent)]/50"><SoloPortrait player={rookieArtPlayer(prospect,year)}/><div className="min-w-0 flex-1"><div className="truncate text-base font-black">{prospect.name}</div><div className="text-[10px] font-bold text-zinc-500">{prospect.position} · {prospect.school}</div></div><div className="text-right"><div className="text-xl font-black text-[var(--bk-team-accent)]">{prospect.grade}</div><div className="text-[8px] font-black text-zinc-600">SCOUT GRADE</div></div></button>)}</div></section><aside className="space-y-3"><SeasonPanel title="YOUR DRAFT CLASS">{selected.length ? selected.map((prospect, index) => <div key={prospect.id} className="flex items-center gap-2 border-b border-white/5 py-2 text-sm"><SoloPortrait player={rookieArtPlayer(prospect,year)} size="avatar"/><div><b>R{ownedRounds[index]}: {prospect.name}</b><div className="text-xs text-zinc-500">{prospect.position} · {prospect.school}</div></div></div>) : <p className="text-sm text-zinc-500">No picks yet.</p>}</SeasonPanel><SeasonPanel title="CPU PICK SIMULATION"><p className="text-sm text-zinc-400">Rounds you traded away are owned and used by the acquiring team. The board advances only to selections your franchise still owns.</p></SeasonPanel></aside></div>;
-};

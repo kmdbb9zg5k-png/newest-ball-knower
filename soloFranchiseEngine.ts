@@ -41,13 +41,7 @@ export type FantasyDraftPick = {
   playerId: string;
 };
 
-export type FranchiseRookieProspect = {
-  id: string;
-  name: string;
-  position: string;
-  school: string;
-  grade: number;
-};
+export { buildFranchiseRookieClass, type FranchiseRookieProspect } from './franchiseRookieDraft';
 
 export type FantasyDraftState = {
   version: 1;
@@ -166,27 +160,6 @@ export function replaceFranchisePlayersWithRookies(roster: Player[], rookies: Pl
     }
   }
   return next;
-}
-
-const ROOKIE_FIRST_NAMES = ['Avery','Bryce','Caleb','Cameron','Damon','Elijah','Isaiah','Jabari','Jace','Jayden','Kendrick','Khalil','Landon','Marcus','Mason','Miles','Nico','Quentin','Rashad','Roman','Silas','Tariq','Tyrese','Zion'];
-const ROOKIE_LAST_NAMES = ['Armstrong','Bennett','Booker','Calloway','Carter','Daniels','Ellis','Franklin','Gaines','Hampton','Holloway','Jefferson','Lawson','McBride','Mitchell','Owens','Prescott','Robinson','Shepherd','Simmons','Sutton','Thornton','Walker','Young'];
-const ROOKIE_SCHOOLS = ['Alabama','Arizona State','Clemson','Florida State','Georgia','Iowa','LSU','Miami','Michigan','Notre Dame','Ohio State','Oklahoma','Ole Miss','Oregon','Penn State','Tennessee','Texas','Texas A&M','UCLA','USC','Utah','Virginia Tech','Washington','Wisconsin'];
-const ROOKIE_POSITIONS = ['QB','EDGE','WR','CB','OT','DT','RB','S','LB','TE','OG','WR'];
-
-export function buildFranchiseRookieClass(year: number): FranchiseRookieProspect[] {
-  const classOffset = Math.max(0, year - 2027) * ROOKIE_POSITIONS.length;
-  return ROOKIE_POSITIONS.map((position, index) => {
-    const sequence = classOffset + index;
-    const firstName = ROOKIE_FIRST_NAMES[sequence % ROOKIE_FIRST_NAMES.length];
-    const lastName = ROOKIE_LAST_NAMES[(sequence * 5 + Math.floor(sequence / ROOKIE_FIRST_NAMES.length)) % ROOKIE_LAST_NAMES.length];
-    const school = ROOKIE_SCHOOLS[(sequence * 7 + year) % ROOKIE_SCHOOLS.length];
-    const grade = Math.max(80, 94 - index + (stableSeed(`${year}:${position}:${index}`) % 3) - 1);
-    return { id: `rookie-${year}-${index}-${firstName}-${lastName}`.toLowerCase(), name: `${firstName} ${lastName}`, position, school, grade };
-  });
-}
-
-function stableSeed(value: string) {
-  return Array.from(value).reduce((total, character) => Math.imul(total ^ character.charCodeAt(0), 16777619), 2166136261) >>> 0;
 }
 
 export function franchiseSchedule(userTeamAbbr: string): TeamTheme[] {

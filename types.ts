@@ -109,6 +109,15 @@ export interface Player {
   salarySource?: 'Spotrac' | 'Over The Cap' | 'legacy_estimate' | string;
   salaryLastUpdated?: string;
   archetype?: string;
+  franchiseContract?: { signedYear: number; throughYear: number; guaranteePct: number };
+  franchiseRookie?: {
+    year: number;
+    round: number;
+    pick: number;
+    scoutingGrade: number;
+    initialOverall: number;
+    developmentTarget: number;
+  };
   speed?: number;
   strength?: number;
   awareness?: number;

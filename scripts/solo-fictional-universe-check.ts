@@ -141,3 +141,77 @@ const { isValidFranchisePlayoffField } = await import('../soloFranchiseEngine');
 const validField = [0,16].flatMap(offset => SOLO_TEAM_THEMES.slice(offset,offset+7).map((team,index)=>({abbr:team.abbr,conference:offset?'NFC':'AFC',seed:index+1})));
 assert(isValidFranchisePlayoffField(validField));
 for (const broken of [undefined, [], validField.slice(1), [...validField.slice(1),validField[1]], validField.map(row=>({...row,seed:1})), validField.map(row=>({...row,conference:'AFC'})), [null,...validField.slice(1)]]) assert.equal(isValidFranchisePlayoffField(broken),false);
+
+const {
+  buildFranchiseRookieDraftOrder, canAddFranchiseRookie, developFranchiseRookies,
+  franchiseRookieDraftBoard, franchiseRookieToPlayer, restoreFranchiseRookiePicks,
+} = await import('../franchiseRookieDraft');
+const { replaceFranchisePlayersWithRookies } = await import('../soloFranchiseEngine');
+const teams = SOLO_TEAM_THEMES.map(team => team.abbr);
+const draftOrder = buildFranchiseRookieDraftOrder(2027, franchiseTeam.abbr, 4, teams, [
+  { year: 2027, round: 1, originalTeam: franchiseTeam.abbr, ownerTeam: teams[1] },
+  { year: 2027, round: 2, originalTeam: teams[1], ownerTeam: franchiseTeam.abbr },
+]);
+assert.equal(draftOrder.length, 224);
+assert.equal(buildFranchiseRookieDraftOrder(2027, franchiseTeam.abbr, 4, teams, [])
+  .filter(pick => pick.ownerTeam === franchiseTeam.abbr).length, 0, 'An explicit empty inventory never grants extra draft picks.');
+const owned = draftOrder.filter(pick => pick.ownerTeam === franchiseTeam.abbr);
+assert.deepEqual(owned.map(pick => pick.round), [2, 2, 3, 4, 5, 6, 7], 'Traded picks are addressed by their overall slots.');
+const draftRoster = buildSoloTeamRoster(franchiseTeam.abbr);
+const drafted: typeof rookie2027 = [];
+for (const pick of owned) {
+  const board = franchiseRookieDraftBoard(rookie2027, draftOrder, franchiseTeam.abbr, drafted);
+  assert.deepEqual(board.currentPick, pick);
+  assert.equal(board.available.length, rookie2027.length - pick.overall + 1);
+  assert.equal(new Set(board.cpuPicks.map(result => result.prospect.id)).size, board.cpuPicks.length);
+  const prospect = board.available.find(candidate => canAddFranchiseRookie(draftRoster, drafted, candidate));
+  assert.ok(prospect);
+  drafted.push(prospect);
+}
+const finalBoard = franchiseRookieDraftBoard(rookie2027, draftOrder, franchiseTeam.abbr, drafted);
+assert.equal(finalBoard.currentPick, null);
+assert.equal(finalBoard.cpuPicks.length + drafted.length, 224);
+assert.deepEqual(
+  franchiseRookieDraftBoard(rookie2027, draftOrder, franchiseTeam.abbr, restoreFranchiseRookiePicks(drafted.map(p => p.id), rookie2027)),
+  finalBoard,
+  'Resuming a draft must preserve the CPU picks and the prospect pool.',
+);
+const signed = drafted.map((prospect, index) => franchiseRookieToPlayer(prospect, franchiseTeam, owned[index]));
+const signedRoster = replaceFranchisePlayersWithRookies(draftRoster, signed);
+assert.deepEqual(validateFranchiseRoster(signedRoster), []);
+assert.ok(signed.every(player => signedRoster.some(member => member.id === player.id)));
+
+const oldSave = { id: 'rookie-2027-0-avery-armstrong', name: 'Avery Armstrong', grade: 91, position: 'QB', school: 'Miami' };
+const oldPick = rookie2027.find(p => p.id === oldSave.id);
+assert.ok(oldPick);
+assert.deepEqual(restoreFranchiseRookiePicks([oldSave], rookie2027), [oldPick], 'Older in-progress draft picks keep their identity.');
+assert.deepEqual(restoreFranchiseRookiePicks([oldSave, oldSave], rookie2027), []);
+
+let generationalClasses = 0;
+let highGradesWithoutEliteTalent = 0;
+for (let year = 2027; year < 2060; year++) {
+  const rookieClass = buildFranchiseRookieClass(year);
+  assert.equal(new Set(rookieClass.map(prospect => prospect.name)).size, 256);
+  const order = buildFranchiseRookieDraftOrder(year, franchiseTeam.abbr, 5, teams);
+  const earlyPick = order[0];
+  const earlyPlayers = rookieClass.slice(0, 32).map(prospect => franchiseRookieToPlayer(prospect, franchiseTeam, earlyPick));
+  const elites = earlyPlayers.filter(player => player.ovr >= 89);
+  assert.ok(elites.length <= 1);
+  generationalClasses += elites.length;
+  highGradesWithoutEliteTalent += earlyPlayers.filter(player => player.franchiseRookie!.scoutingGrade >= 98 && player.ovr < 89).length;
+  assert.ok(earlyPlayers.some(player => player.franchiseRookie!.scoutingGrade >= 90 && player.ovr <= 65), 'An early prospect can disappoint.');
+  const dayThree = order.find(pick => pick.ownerTeam === franchiseTeam.abbr && pick.round === 6)!;
+  const priorUserPicks = order.filter(pick => pick.ownerTeam === franchiseTeam.abbr && pick.overall < dayThree.overall).length;
+  const board = franchiseRookieDraftBoard(rookieClass, order, franchiseTeam.abbr, rookieClass.slice(0, priorUserPicks));
+  const sleeper = board.available.map(prospect => franchiseRookieToPlayer(prospect, franchiseTeam, dayThree))
+    .find(player => player.franchiseRookie!.developmentTarget >= 92);
+  assert.ok(sleeper, 'A sleeper can still be available in round six.');
+  assert.ok(sleeper.ovr < 80);
+  const [developed] = developFranchiseRookies([sleeper], year + 4);
+  assert.ok(developed.ovr >= 92);
+  assert.equal(developed.experience, 4);
+  assert.equal(developFranchiseRookies([developed], year + 4)[0], developed, 'Reloading the same year cannot repeat growth.');
+}
+assert.equal(generationalClasses, 3, 'A generational player appears once per 11-year period.');
+assert.ok(highGradesWithoutEliteTalent > 0, 'A top scout grade does not expose hidden generational talent.');
+console.log('PASS rookie classes: traded pick slots, persistent CPU board, old saves, prospect error, rare elites and late-round development.');
