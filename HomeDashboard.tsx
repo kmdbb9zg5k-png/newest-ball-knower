@@ -1,6 +1,6 @@
 import {nextSessionBoundary} from './sessionBoundary';
 import React, { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, Bell, Brain, ChevronDown, ClipboardList, Flag, Newspaper, Plus, RefreshCcw, Target, Trophy, UserPlus } from 'lucide-react';
+import { ArrowRight, Bell, Brain, ChevronDown, ClipboardList, Flag, Newspaper, Play, Plus, RefreshCcw, Target, Trophy, UserPlus } from 'lucide-react';
 import { useBallKnower } from './BallKnowerContext';
 import type { ProgressProfile } from './progressionCloud';
 import { formatDraftSchedule } from './draftSchedule';
@@ -20,6 +20,10 @@ import './homeLayout.css';
 import './homePolish.css';
 import './homeStadiumImpact.css';
 import { ModeHelp } from './ModeHelp';
+import {
+  CAREER_OWNER_INVALIDATED, CAREER_STORAGE_REFRESHED, hasCareerCheckpointData, isCareerCheckpointStorageKey,
+} from './careerStorageIdentity';
+import type { HomePlayingCheckpoint } from './homeContinuePlaying';
 
 const FantasySettingsHub = lazy(() => import('./FantasySettingsHub').then(module => ({ default: module.FantasySettingsHub })));
 const LeagueManagementModal = lazy(() => import('./LeagueManagementModal').then(module => ({ default: module.LeagueManagementModal })));
@@ -29,6 +33,7 @@ interface HomeDashboardProps {
   onOpenJoinLeague: () => void;
   onSelectLeague: (league: League, tab: 'lobby' | 'draft' | 'simulation') => void;
   onNavigate: (tab: AppTab) => void;
+  onContinuePlaying?: (checkpoint: HomePlayingCheckpoint) => void;
   onOpenCheatSheet: () => void;
   onViewMemberLocker: (member: LeagueMember) => void;
   teamTheme: TeamTheme;
@@ -48,8 +53,52 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = props => {
   return <HomeSession key={next.revision} {...props}/>;
 };
 
-function HomeSession({ onOpenCreateLeague, onOpenJoinLeague, onSelectLeague, onNavigate, onOpenCheatSheet, onViewMemberLocker, teamTheme }: HomeDashboardProps) {
+function HomeSession({ onOpenCreateLeague, onOpenJoinLeague, onSelectLeague, onNavigate, onContinuePlaying, onOpenCheatSheet, onViewMemberLocker, teamTheme }: HomeDashboardProps) {
   const { leagues, activeLeague, currentUser, setActiveLeagueId } = useBallKnower();
+  const [checkpoint, setCheckpoint] = useState<HomePlayingCheckpoint | null>(null);
+  const refreshCheckpoint = useRef<(() => HomePlayingCheckpoint | null) | null>(null);
+  useEffect(() => {
+    if (!onContinuePlaying) return;
+    let currentRead = 0;
+    const refresh = () => {
+      const revision = ++currentRead;
+      try {
+        if (hasCareerCheckpointData(window.localStorage, currentUser)) {
+          void import('./homeContinuePlaying').then(({ readHomePlayingCheckpoint }) => {
+            if (revision !== currentRead) return;
+            const read = () => readHomePlayingCheckpoint(window.localStorage, currentUser);
+            refreshCheckpoint.current = read;
+            setCheckpoint(read());
+          }).catch(() => { /* Home remains usable if the optional checkpoint cannot load. */ });
+          return;
+        }
+      } catch { /* Some browsers disable local storage. */ }
+      refreshCheckpoint.current = null;
+      setCheckpoint(null);
+    };
+    const onStorage = (event: StorageEvent) => { if (isCareerCheckpointStorageKey(event.key)) refresh(); };
+    const signals = [CAREER_STORAGE_REFRESHED, CAREER_OWNER_INVALIDATED, 'focus', 'pageshow'];
+    signals.forEach(signal => window.addEventListener(signal, refresh));
+    window.addEventListener('storage', onStorage);
+    refresh();
+    return () => {
+      currentRead++;
+      signals.forEach(signal => window.removeEventListener(signal, refresh));
+      window.removeEventListener('storage', onStorage);
+      refreshCheckpoint.current = null;
+    };
+  }, [currentUser?.id, currentUser?.isAnonymous, Boolean(onContinuePlaying)]);
+  const continuePlaying = () => {
+    const latest = refreshCheckpoint.current?.() ?? null;
+    if (latest && checkpoint && latest.owner === checkpoint.owner &&
+      latest.mode === checkpoint.mode && latest.lastPlayedAt === checkpoint.lastPlayedAt &&
+      latest.detail === checkpoint.detail) {
+      onContinuePlaying?.(latest);
+    } else {
+      setCheckpoint(latest);
+    }
+  };
+
   const [profile, setProfile] = useState<ProgressProfile | null>(null);
   const [ratingLoading, setRatingLoading] = useState(true);
   const [ratingError, setRatingError] = useState('');
@@ -134,6 +183,12 @@ function HomeSession({ onOpenCreateLeague, onOpenJoinLeague, onSelectLeague, onN
 
   return <div className="bk-home-dashboard bk-home-broadcast bk-home-clean bk-home-stadium-impact mx-auto max-w-5xl pb-5 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pb-8 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))]">
     <div className="bk-home-introduction"><div><p>Your game. Your legacy.</p><h1>{primaryLeague ? 'Welcome back.' : 'Welcome to Ball Knower.'}</h1></div><ModeHelp mode="home" autoOpen={false}/></div>
+    {checkpoint && <button type="button" className="bk-home-continue-play" onClick={continuePlaying}
+      aria-label={`Continue Playing: ${checkpoint.title}`}>
+      <span className="bk-home-continue-icon" aria-hidden="true"><Play size={20} fill="currentColor"/></span>
+      <span className="bk-home-continue-text"><small>Continue Playing</small><strong>{checkpoint.title}</strong><span>{checkpoint.detail}</span></span>
+      <ArrowRight size={20} aria-hidden="true"/>
+    </button>}
     <div className={`bk-home-opening${primaryLeague ? '' : ' bk-home-opening--single'}`}>
     <HomeStadiumHero/>
     {nextAction}

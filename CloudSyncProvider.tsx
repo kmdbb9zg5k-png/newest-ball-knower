@@ -9,6 +9,7 @@ import { AGENT_PENDING_RECRUIT_ACTION_KEY, AGENT_PENDING_SIGNING_KEY, loadUserSt
 import { migrateLegacyWatchlist } from './fantasyWatchlist';
 import { AccountDeletionRecoveryNotice } from './AccountDeletionRecoveryNotice';
 import { SOLO_FRANCHISE_SAVE_KEYS } from './soloSaveKeys';
+import { CAREER_STORAGE_OWNER_KEY, CAREER_STORAGE_REFRESHED, invalidateCareerStorageOwner } from './careerStorageIdentity';
 
 type CloudSyncStatus = 'connecting' | 'online' | 'error' | 'unconfigured';
 type CloudEnvelope = { raw?: string | null; gzip?: string };
@@ -22,7 +23,7 @@ type StorageEntry = {
 
 const META_KEY = 'ballknower_cloud_meta_v1';
 const DIRTY_KEY = 'ballknower_cloud_dirty_v1';
-const OWNER_KEY = 'ballknower_cloud_owner_v1';
+const OWNER_KEY = CAREER_STORAGE_OWNER_KEY;
 const AGENT_LOCAL_KEY = 'ballknower_player_agent_v4';
 export const OWNER_CLOUD_SYNC_EVENT = 'ballknower:owner-cloud-saved';
 export const OWNER_CLOUD_CONFLICT_EVENT = 'ballknower:owner-cloud-conflict';
@@ -510,6 +511,7 @@ export const CloudSyncProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (upload.length) queueUpload(upload);
       if (!stopped) setUpdatesAvailable(pendingRemoteState);
       if (!initial && applyUpdates && restoredMountedState && !stopped) setSyncRevision(revision => revision + 1);
+      if (!stopped && (initial || restoredMountedState)) window.dispatchEvent(new Event(CAREER_STORAGE_REFRESHED));
     };
 
     // Coalesce focus/reconnect/poll requests. Explicit restores wait for an
@@ -623,6 +625,7 @@ export const CloudSyncProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         identitySwitchRunning = true;
         identityInvalidated = true;
         identityEpoch += 1;
+        invalidateCareerStorageOwner();
         window.clearTimeout(retryTimer);
         try {
           if (nextUser) await claimGuestStateOrContinue(nextUser);
@@ -644,6 +647,7 @@ export const CloudSyncProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         // Stop stale responses immediately, before the deferred claim/reload.
         identityInvalidated = true;
         identityEpoch += 1;
+        invalidateCareerStorageOwner();
         // Supabase warns against awaiting client calls inside the auth callback.
         // Defer the claim so token refresh/OAuth callbacks cannot deadlock.
         window.setTimeout(() => { void handleIdentityChange(session?.user); }, 0);

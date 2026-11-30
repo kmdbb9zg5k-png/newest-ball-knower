@@ -13,15 +13,17 @@ import {
   loadSoloUniverse,
   nativeSoloModeHasSave,
   persistSoloUniverse,
+  persistPlayedSoloUniverse,
   SOLO_MODE_META,
   SoloCareerMode,
   syncSoloUniverseFromStorage,
 } from './soloCareerUniverse';
 
-export type SoloExperience = 'hub' | 'cap' | 'fantasy' | 'real' | 'player';
+export type SoloExperience = 'hub' | SoloCareerMode;
 
 type Props = {
-  onOpen: (experience: Exclude<SoloExperience, 'hub'>) => void;
+  onOpen: (experience: Exclude<SoloExperience, 'hub' | 'owner' | 'agent'>) => void;
+  initialCareer?: 'owner' | 'agent';
 };
 
 const CAREER_TILES = [
@@ -33,10 +35,10 @@ const CAREER_TILES = [
 
 const OTHER_MODES = ['cap', 'fantasy'] as const;
 
-export const SoloFranchiseHub: React.FC<Props> = ({ onOpen }) => {
+export const SoloFranchiseHub: React.FC<Props> = ({ onOpen, initialCareer }) => {
   const [chooseCareer, setChooseCareer] = useState(false);
-  const [ownerOpen, setOwnerOpen] = useState(false);
-  const [agentOpen, setAgentOpen] = useState(false);
+  const [ownerOpen, setOwnerOpen] = useState(initialCareer === 'owner');
+  const [agentOpen, setAgentOpen] = useState(initialCareer === 'agent');
   const [universe, setUniverse] = useState(() => {
     try {
       const synced = syncSoloUniverseFromStorage(loadSoloUniverse());
@@ -71,7 +73,7 @@ export const SoloFranchiseHub: React.FC<Props> = ({ onOpen }) => {
     setChooseCareer(false);
     const next = ensureSoloCareerSave(universe, mode);
     setUniverse(next);
-    persistSoloUniverse(next);
+    persistPlayedSoloUniverse(next, mode);
     if (mode === 'agent') {
       setAgentOpen(true);
       return;

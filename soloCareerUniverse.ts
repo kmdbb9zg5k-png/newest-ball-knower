@@ -1,4 +1,5 @@
-import { SOLO_FRANCHISE_SAVE_KEYS } from './soloFranchiseEngine';
+import { SOLO_FRANCHISE_SAVE_KEYS } from './soloSaveKeys';
+import { recordCareerPlay } from './careerStorageIdentity';
 
 export type SoloCareerMode = 'agent' | 'owner' | 'cap' | 'fantasy' | 'real' | 'player';
 
@@ -212,6 +213,12 @@ export function persistSoloUniverse(state: SoloUniverseState, storage: Storage =
   } catch (error) {
     console.warn('Unable to save Solo universe progression', error);
   }
+}
+
+export function persistPlayedSoloUniverse(state: SoloUniverseState, mode: SoloCareerMode, storage: Storage = window.localStorage) {
+  persistSoloUniverse(state, storage);
+  const played = state.saves.find(save => save.mode === mode);
+  if (played) recordCareerPlay(storage, mode, played.lastPlayedAt);
 }
 
 function stageLabel(value: unknown, fallback = 'Preseason') {
