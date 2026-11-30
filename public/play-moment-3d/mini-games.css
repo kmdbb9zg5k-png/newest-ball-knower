@@ -10,6 +10,31 @@
 #miniSummary summary { padding:12px 0; color:#e8c66c; cursor:pointer; }
 #miniSummary ol { padding-left:20px; max-height:150px; overflow:auto; }
 #miniSummary li { margin:8px 0; line-height:1.4; }
+/* The final recap is readable in portrait. Rematch restores the field's rotation prompt. */
+.film-room-final #rotate { display: none; }
+.film-room-final #paused {
+  padding: max(15px, env(safe-area-inset-top)) max(15px, env(safe-area-inset-right))
+    max(15px, env(safe-area-inset-bottom)) max(15px, env(safe-area-inset-left));
+}
+.film-room-final #paused > div { width: min(100%, 390px); }
+#fiveMinuteFilmRoom {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid #bda25358;
+  border-radius: 12px;
+  background: #111d29;
+  text-align: left;
+}
+#fiveMinuteFilmRoom h2 { margin: 0 0 8px; color: #f2d784; font-size: 18px; }
+#fiveMinuteFilmRoom ol { margin: 0; padding: 0; max-height: none; overflow: visible; list-style: none; }
+#fiveMinuteFilmRoom li { margin: 0; padding: 8px 0; border-top: 1px solid #ffffff23; }
+.film-moment-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
+.film-moment-score { color: #e9cb81; font-variant-numeric: tabular-nums; }
+#fiveMinuteFilmRoom p { margin: 2px 0; line-height: 1.45; overflow-wrap: anywhere; }
+#fiveMinuteFilmRoom .film-moment-time { color: #b4c0ce; font-size: 11px; }
+.film-rematch-focus { margin-top: 8px; padding: 8px 10px; border-left: 2px solid #e8c66c; background: #ffffff08; }
+.film-rematch-focus h3 { margin: 0; color: #f2d784; font-size: 12px; }
+
 .mini-game #paused .running-setting { margin-top:10px; }
 @media (max-width:740px) and (orientation:landscape) {
  .mini-game .scorebug { width:300px; grid-template-columns:1fr 96px 1fr; }

@@ -16,7 +16,8 @@ import {flightTelemetry,runnerTelemetry} from './tracker.js?v=ball-lookahead-1';
 import {fieldAlignedFrame,newBallCameraRecovery,recoverBallCamera,isBallOccluded} from './camera.js?v=ball-lookahead-1';
 import {createBallTrackingHud} from './ui.js?v=ball-lookahead-1';
 import {createLiveUnits} from './live-units.js?v=defense-auto-snap-2';
-import {fullInitialDrive,fullSession,fullLog,fullRecord,fullOffenseEnd,fullContinue,fullCpuPlay,fullKick,fullCpuResult,fullConversion,fullKickoffResult,fullCpuKickChoice,fullPuntResult} from './five-minute.js?v=football-arena-4';
+import {fullInitialDrive,fullSession,fullLog,fullRecord,fullOffenseEnd,fullContinue,fullCpuPlay,fullKick,fullCpuResult,fullConversion,fullKickoffResult,fullCpuKickChoice,fullPuntResult} from './five-minute.js?v=film-room-1';
+import {allowFiveMinuteFilmRoom} from './five-minute-film-room.js';
 import {rosterRatings,rosterIdentity} from './mini-teams.js?v=contact-camera-11';
 import{RUNS,PASSES,FORMATIONS,FIELD_GOAL_PLAY,formationForPlay,matchingPlays,blockingScheme}from'./playbook.js?v=contact-camera-11';
 export{RUNS,PASSES}from'./playbook.js?v=contact-camera-11';
@@ -27,7 +28,7 @@ import{createMeshyAthletes as createReferenceAthletes}from'./reference-athlete.j
 import{makeStadium}from'./stadium.js?v=contact-camera-11';
 import{createGameplayReplayRecorder}from'./replay.js';
 import {miniClock,miniGameFromSearch,miniInitialDrive,miniSession,miniRatings,miniSnap,miniWhistle,miniBetweenPlays,miniTimeout,miniSpike,miniFinish} from './mini-games.js?v=football-arena-4';
-import {createMiniGamesUI} from './mini-games-ui.js?v=bk-legends-1';
+import {createMiniGamesUI} from './mini-games-ui.js?v=film-room-1';
 import{QB_THROW_RELEASE,quarterbackThrowDuration}from'./quarterback.js?v=football-finish-21';
 const $=id=>document.getElementById(id),clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 const setHudText=(node,value)=>{const text=String(value);if(node.textContent!==text)node.textContent=text};
@@ -496,7 +497,7 @@ export async function start(){
  const athleteId=athleteSlot===null?null:miniConfig?.matchup.home.lineup[athleteSlot]?.id;
 
  const newFullSession=()=>{
-  const session=fullSession(miniConfig.mode,true);
+  const session=fullSession(miniConfig.mode,true,allowFiveMinuteFilmRoom(miniConfig,inMiniChallenge()));
   if(legends)setLegendsStart(session,legends.scenario);
   return session;
  };

@@ -36,7 +36,7 @@
 #error button{min-height:48px;min-width:180px;border:1px solid #f3d68b;border-radius:10px;background:var(--gold);color:#09121d;font-family:inherit;font-size:14px;font-weight:800;line-height:1.2;padding:12px 20px}
 #error a{min-height:44px;background:transparent;color:#c3ced9;text-decoration:underline;text-underline-offset:4px}
 </style>
-<link rel="stylesheet" href="/play-moment-3d/mini-games.css?v=possession-halftime-1">
+<link rel="stylesheet" href="/play-moment-3d/mini-games.css?v=film-room-1">
 <link rel="stylesheet" href="/play-moment-3d/control-settings.css">
 </head>
 <body>
@@ -99,7 +99,7 @@ function reportFieldFailure(){
 window.addEventListener('bk-field-runtime-failed', reportFieldFailure);
 document.getElementById('game').addEventListener('webglcontextlost', reportFieldFailure);
 try {
-  const {start}=await import('/play-moment-3d/game.js?v=possession-halftime-1');
+  const {start}=await import('/play-moment-3d/game.js?v=film-room-1');
   await start();
   if (!fieldFailed) reportArenaField('ready');
 } catch(error) {
