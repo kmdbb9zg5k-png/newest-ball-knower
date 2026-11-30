@@ -1,3 +1,5 @@
+import {analyticsAllowed} from './AnalyticsPreferences';
+
 const VISITOR_ID_KEY = 'bk_visitor_location_id_v1';
 const SENT_DAY_KEY = 'bk_visitor_location_sent_day_v1';
 
@@ -22,7 +24,7 @@ function getAnonymousVisitorId(): string {
  * Ball Knower never stores the request IP address.
  */
 export async function recordApproximateVisitorLocation(): Promise<void> {
-  if (typeof window === 'undefined' || window.location.hostname === 'localhost') return;
+  if (typeof window === 'undefined' || !analyticsAllowed() || window.location.hostname === 'localhost') return;
 
   const day = utcDay();
   try {
