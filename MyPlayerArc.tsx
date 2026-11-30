@@ -1,4 +1,4 @@
-import {MyPlayerArtwork} from './MyPlayerArtwork';
+import {MyPlayerArtwork} from './MyPlayerArtwork.tsx';
 import {decisions,counterChance,type CounterRequest} from './myPlayerDecisions';
 import React,{useState} from 'react';
 import {careerOffers,teamName,type CareerArc,type RivalChoice} from './myPlayerArc';

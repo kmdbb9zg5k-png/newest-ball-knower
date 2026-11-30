@@ -1,4 +1,4 @@
-import { OwnerArtwork } from './OwnerArtwork';
+import { OwnerArtwork } from './OwnerArtwork.tsx';
 import { ownerSceneForDecision } from './ownerArtwork';
 import { SoloCareerDecision } from './SoloCareerDecision';
 import {SoloPlayerLink,SoloPortrait} from './solo/SoloPresentation';

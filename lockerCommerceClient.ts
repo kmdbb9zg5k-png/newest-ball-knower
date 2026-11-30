@@ -10,7 +10,7 @@ export const readLockerState=()=>snapshot;
 export const subscribeLocker=(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};};
 function publish(next:LockerState){snapshot=next;setVerifiedWardrobe(next.available?{owned:next.owned,outfit:next.outfit??null}:null);listeners.forEach(listener=>listener());}
 export function resetLockerIdentity(next:string|null){if(next===userId)return;storeEnabled=false;userId=next;epoch++;requestId++;publish(EMPTY);}
-async function session(){const {data}=await supabase.auth.getSession();const s=data.session;return s&&!s.user.is_anonymous?s:null;}
+async function session(){if(!supabase)return null;const {data}=await supabase.auth.getSession();const s=data.session;return s&&!s.user.is_anonymous?s:null;}
 async function api(token:string,body?:unknown,path='/api/locker-commerce'){
  const response=await fetch(path,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${token}`,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(30000)});
  const data=await response.json();if(!response.ok){if(path==='/api/store-commerce'&&!body&&response.status===403)return {available:false};throw new Error(data.error||'Could not reach the Locker.');}return data;
