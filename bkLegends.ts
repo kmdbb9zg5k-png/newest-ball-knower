@@ -106,7 +106,7 @@ export type LegendsState = {
   version: 1; coins: number; training: number; complete: number;
   owned: Record<string, OwnedCard>; lineup: string[]; chapterClaims: number[];
   starterOpened: boolean; legacyClaimed: boolean; pack?: Pack; ghostBest?: GhostDrive;
-  bossCleared?: boolean; bossReward?: string;
+  bossCleared?: boolean; bossReward?: string; lastPlayedAt?: number;
 };
 type GhostDrive = { elapsedMs: number; plays: number; steps: { reason: string; gain: number | null; elapsedMs: number }[] };
 type GhostResult = { drive: GhostDrive; receivers: { id: string; yards: number }[] };
@@ -132,6 +132,17 @@ export function isLegendsResult(value: unknown): value is LegendsResult {
 export const initialLegends = (): LegendsState => ({
   version: 1, coins: 0, training: 0, complete: 0, owned: {}, lineup: [], chapterClaims: [], starterOpened: false, legacyClaimed: false,
 });
+export function getLegendsCheckpoint(storage: Pick<Storage, 'getItem'>, key: string) {
+  try {
+    const save = loadLegends(storage, key);
+    const validCard = (card: OwnedCard) => card && Number.isSafeInteger(card.copies) && card.copies > 0 &&
+      Number.isSafeInteger(card.level) && card.level >= 0 && Number.isSafeInteger(card.clears) && card.clears >= 0;
+    if (save.starterOpened !== true || !Object.values(save.owned).every(validCard)) return null;
+    if (save.pack && !PACK_POSITIONS.includes(save.pack.position)) return null;
+    return save;
+  } catch { return null; }
+}
+
 export function loadLegends(storage: Pick<Storage, 'getItem'>, key: string): LegendsState {
   const raw = storage.getItem(key);
   try {

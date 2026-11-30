@@ -1,7 +1,7 @@
 import {SectionArtwork} from './SectionArtwork';
 import {SoloPlayerLink,SoloPortrait,useSoloRecords,withSoloPresentation} from './solo/SoloPresentation';
 import {BroadcastStage,BroadcastMasthead} from './BroadcastScene';
-import {restoreSoloPlayer} from './legacySoloRestore';
+import {parseCapChallengeSave} from './soloCapSave';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Trophy, RotateCcw, Play, Plus, Trash2, Search, Share2, Award, Activity, ShieldAlert, BarChart3, Crown, ChevronRight } from 'lucide-react';
 import { Player, DEFAULT_SALARY_CAP, TOTAL_ROSTER_SIZE, ROSTER_REQUIREMENTS, LeagueMember } from './types';
@@ -14,6 +14,7 @@ import { publishCareer } from './leaderboardCloud';
 import { playerPortraitFallbackUrl } from './playerPortraits';
 import { SoloExperience, SoloFranchiseHub } from './SoloFranchiseHub';
 import { SoloCareerDecision } from './SoloCareerDecision';
+import { ensureSoloCareerSave, loadSoloUniverse, persistPlayedSoloUniverse } from './soloCareerUniverse';
 import { SOLO_PLAYERS_DATABASE, SOLO_PLAYER_BY_ID, getSoloTeamByName, soloTeamLogoUrl } from './soloUniverse';
 import { SOLO_FRANCHISE_SAVE_KEYS } from './soloFranchiseEngine';
 import {
@@ -27,11 +28,9 @@ import {
   createFranchiseInteractions,
   applyFranchiseOpportunities,
   ensureFranchiseWeek,
-  isFranchiseInteractionState,
   respondToFranchiseScenario,
   resolveFranchiseWeek,
   ratingsWithFranchiseMorale,
-  syncFranchiseInteractions,
   upgradeFranchisePlayer,
   type FranchiseInteractionState,
   type UpgradeFocus,
@@ -49,12 +48,6 @@ const FantasyFranchiseMode=lazy(()=>import('./FantasyFranchise').then(module=>({
 const RealTeamFranchiseMode=lazy(()=>import('./RealTeamFranchise').then(module=>({default:module.RealTeamFranchise})));
 const MyPlayerStoryMode=lazy(()=>import('./MyPlayerStory').then(module=>({default:module.MyPlayerStory})));
 
-const isPlayer=(value:unknown):value is Player=>{
- if(!value||typeof value!=='object')return false;
- const player=value as Partial<Player>;
- return typeof player.id==='string'&&typeof player.name==='string'&&Number.isFinite(Number(player.salary))&&Number.isFinite(Number(player.ovr));
-};
-
 const restoreCareer=():CareerProfile=>{
  const fallback=defaultCareer();
  try{
@@ -71,37 +64,8 @@ const restoreCareer=():CareerProfile=>{
 
 const restoreRun=()=>{
  try{
-   const raw=localStorage.getItem(RUN_KEY);if(!raw)return null;
-   const saved=JSON.parse(raw);
-   if(!saved||!['draft','regular','playoffs','finished'].includes(saved.stage))throw new Error('Unsupported Solo stage');
-   if(!Array.isArray(saved.roster)||saved.roster.length>TOTAL_ROSTER_SIZE||!saved.roster.every(isPlayer))throw new Error('Invalid Solo roster');
-   if(!Array.isArray(saved.bench)||saved.bench.length>2||!saved.bench.every(isPlayer))throw new Error('Invalid Solo bench');
-   const legacyRun=saved.independentSourceVersion!==1;
-   const roster=saved.roster.map((player:Player)=>restoreSoloPlayer(player,PLAYER_BY_ID.get(player.id),legacyRun));
-   const bench=saved.bench.map((player:Player)=>restoreSoloPlayer(player,PLAYER_BY_ID.get(player.id),legacyRun));
-   if(roster.some((player:Player|undefined)=>!player)||bench.some((player:Player|undefined)=>!player))throw new Error('Saved Solo player is no longer active');
-   const currentRoster=roster as Player[],currentBench=bench as Player[];
-   const ids=[...currentRoster,...currentBench].map(player=>player.id);
-   if(new Set(ids).size!==ids.length)throw new Error('Duplicate Solo player');
-   const draftCounts=countRosterGroups(currentRoster);
-   if((Object.entries(ROSTER_REQUIREMENTS) as Array<[keyof typeof ROSTER_REQUIREMENTS,number]>).some(([group,required])=>draftCounts[group]>required))throw new Error('Illegal Solo roster shape');
-   if(saved.stage!=='draft'&&(currentRoster.length!==TOTAL_ROSTER_SIZE||validateRosterShape(currentRoster).length))throw new Error('Incomplete active Solo roster');
-   if([...currentRoster,...currentBench].reduce((sum,player)=>sum+player.salary,0)>DEFAULT_SALARY_CAP+.001)throw new Error('Solo roster exceeds current salary cap');
-   if(!Array.isArray(saved.weeks)||saved.weeks.length>17||saved.weeks.some((week:any)=>
-     !week||typeof week!=='object'||!week.game||typeof week.game!=='object'||
-     !Number.isFinite(Number(week.game.homeScore))||!Number.isFinite(Number(week.game.awayScore))||
-     !Array.isArray(week.playerLines)
-   ))throw new Error('Incompatible Solo season history');
-   if(!Array.isArray(saved.injuries)||!Array.isArray(saved.playoffs))throw new Error('Invalid Solo season state');
-   if(saved.stage==='finished'&&(saved.weeks.length!==17||typeof saved.message!=='string'||!saved.message))throw new Error('Invalid Solo result');
-   const difficulty=['rookie','pro','all_pro','all_madden'].includes(saved.settings?.difficulty)?saved.settings.difficulty:'pro';
-   const injurySetting=['off','normal','chaos'].includes(saved.settings?.injuries)?saved.settings.injuries:'normal';
-   const weeks=saved.weeks.map((week:any,index:number)=>({...week,opponent:getSoloOpponentTeam(Number(week.week)||index+1).name}));
-   const playoffs=saved.playoffs.map((result:any,index:number)=>({...result,opponent:getSoloOpponentTeam(25+index).name}));
-   const interactions=isFranchiseInteractionState(saved.interactions)
-     ?syncFranchiseInteractions(saved.interactions,currentRoster)
-     :createFranchiseInteractions(currentRoster,weeks.length+1,undefined,saved.stage==='regular'&&weeks.length<17);
-   return {...saved,roster:currentRoster,bench:currentBench,weeks,playoffs,settings:{difficulty,injuries:injurySetting},interactions};
+   const raw=localStorage.getItem(RUN_KEY);
+   return raw ? parseCapChallengeSave(raw) : null;
  }catch(error){
    console.warn('Archiving incompatible Solo save for recovery',error);
    try{const raw=localStorage.getItem(RUN_KEY);if(raw&&!localStorage.getItem(`${RUN_KEY}:recovery`))localStorage.setItem(`${RUN_KEY}:recovery`,raw);localStorage.removeItem(RUN_KEY)}catch{}
@@ -109,9 +73,14 @@ const restoreRun=()=>{
  }
 };
 
-type SoloModeProps={initialExperience?:SoloExperience;onShopGear?:()=>void};
-export const SoloMode:React.FC<SoloModeProps>=withSoloPresentation<SoloModeProps>(({initialExperience='hub',onShopGear})=>{
+type SoloModeProps={initialExperience?:SoloExperience;resumeSeason?:boolean;onShopGear?:()=>void};
+export const SoloMode:React.FC<SoloModeProps>=withSoloPresentation<SoloModeProps>(({initialExperience='hub',resumeSeason=false,onShopGear})=>{
  const [experience,setExperience]=useState<SoloExperience>(initialExperience);
+ const [keepResumeSeason,setKeepResumeSeason]=useState(resumeSeason);
+ useEffect(()=>{
+  if(initialExperience==='hub') return;
+  persistPlayedSoloUniverse(ensureSoloCareerSave(loadSoloUniverse(),initialExperience),initialExperience);
+ },[initialExperience]);
  const openExperience=(next:SoloExperience)=>{trackBallKnowerEvent('Solo Experience Opened',{experience:next});setExperience(next)};
  useLayoutEffect(()=>{
   const resetSoloScroll=()=>{
@@ -123,8 +92,9 @@ export const SoloMode:React.FC<SoloModeProps>=withSoloPresentation<SoloModeProps
   const frame=window.requestAnimationFrame(resetSoloScroll);
   return()=>window.cancelAnimationFrame(frame);
  },[experience]);
- if(experience==='hub')return <SoloFranchiseHub onOpen={openExperience}/>;
- const back=()=>setExperience('hub');
+ if(experience==='hub'||experience==='owner'||experience==='agent')return <SoloFranchiseHub
+  onOpen={openExperience} initialCareer={experience==='hub'?undefined:experience}/>;
+ const back=()=>{setKeepResumeSeason(false);setExperience('hub');};
  return <div className="bk-solo-experience pt-16">
   <button
    type="button"
@@ -134,7 +104,7 @@ export const SoloMode:React.FC<SoloModeProps>=withSoloPresentation<SoloModeProps
   >
    <ArrowLeft size={17} aria-hidden="true"/> Back
   </button>
-  <Suspense fallback={<SoloModeLoading/>}>{experience==='cap'?<CapChallenge/>:experience==='fantasy'?<FantasyFranchiseMode onBack={back}/>:experience==='real'?<RealTeamFranchiseMode onBack={back}/>:<MyPlayerStoryMode onBack={back} onShopGear={onShopGear}/>}</Suspense>
+  <Suspense fallback={<SoloModeLoading/>}>{experience==='cap'?<CapChallenge/>:experience==='fantasy'?<FantasyFranchiseMode onBack={back}/>:experience==='real'?<RealTeamFranchiseMode onBack={back} resumeSeason={keepResumeSeason}/>:<MyPlayerStoryMode onBack={back} onShopGear={onShopGear}/>}</Suspense>
  </div>;
 });
 

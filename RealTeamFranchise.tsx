@@ -50,7 +50,7 @@ import {
 import { GmEventAlerts, type GmImportantEvent } from './GmEventAlerts';
 import { counterGmTradeOffer, emptyGmTradeInbox, finishGmTradeOffer, generateGmTradeOffer, gmTradeCounterOptions, gmTradeRosterPreview, restoreGmTradeInbox, validateGmTradeOffer, type GmTradeOffer, type GmTradeInbox } from './gmTradeOffers';
 
-type Props = { onBack: () => void };
+type Props = { onBack: () => void; resumeSeason?: boolean };
 type RealFranchiseSave = {
   version: 5;
   careerId: string;
@@ -144,7 +144,7 @@ function weekForSeason(season: FranchiseWeeklySeason | null) {
   return season?.stage === 'regular' ? season.weeks.length + 1 : season ? 18 : 1;
 }
 
-export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
+export const RealTeamFranchise: React.FC<Props> = ({ onBack, resumeSeason = false }) => {
   const restored = useMemo(restoreFranchise, []);
   const [teamAbbr, setTeamAbbr] = useState<string | null>(
     restored?.teamAbbr ?? null,
@@ -154,7 +154,7 @@ export const RealTeamFranchise: React.FC<Props> = ({ onBack }) => {
   );
   const [message, setMessage] = useState("");
   const [careerId, setCareerId] = useState(restored?.careerId ?? "");
-  const [seasonOpen, setSeasonOpen] = useState(false);
+  const [seasonOpen, setSeasonOpen] = useState(() => Boolean(restored && resumeSeason));
   // Internal screens share one Solo route, so the outer route reset cannot handle them.
   // Reset before an incoming alert locks the document and captures its scroll position.
   useLayoutEffect(() => {

@@ -7,7 +7,7 @@ import {
   applySoloCareerDecision,
   isSoloCareerEventResolved,
   loadSoloUniverse,
-  persistSoloUniverse,
+  persistPlayedSoloUniverse,
   soloCareerEvent,
   syncSoloUniverseFromStorage,
   type SoloCareerMode,
@@ -54,7 +54,7 @@ export function SoloCareerDecision({ mode, timing }: Props) {
       event,
       choiceId,
     );
-    persistSoloUniverse(next);
+    persistPlayedSoloUniverse(next, mode);
     setUniverse(next);
   };
 

@@ -18,6 +18,8 @@ import {BALL_KNOWER_THEME,TeamTheme,applyTeamCssVariables,getSavedTeamTheme,team
 import {CheckCircle2} from 'lucide-react';
 import {trackBallKnowerEvent} from './analytics';
 import {CloudSyncProvider} from './CloudSyncProvider';
+import { activeCareerStorageOwner, CAREER_OWNER_INVALIDATED, CAREER_STORAGE_OWNER_KEY } from './careerStorageIdentity';
+import type { HomePlayingCheckpoint } from './homeContinuePlaying';
 import type {SoloExperience} from './SoloFranchiseHub';
 import {LaunchCenter,LaunchFooter,type LaunchPanel} from './LaunchCenter';
 import type {CommunityPerson} from './communityCloud';
@@ -80,6 +82,33 @@ function BallKnowerApp(){
   const goBack=useCallback(()=>{setCurrentTab(current=>{let previous=tabHistory.current.pop();while(previous===current)previous=tabHistory.current.pop();return previous||'home'})},[]);
   const [fantasyView,setFantasyView]=useState<'leagues'|'cheatsheet'>('leagues');
   const [soloExperience,setSoloExperience]=useState<SoloExperience>('hub');
+  const [continueEntry,setContinueEntry]=useState<HomePlayingCheckpoint|null>(null);
+  const resumeOnCurrentTab=continueEntry && currentTab===(continueEntry.mode==='legends'?'legends':'solo') ? continueEntry : null;
+  const continueEntryRef=useRef(resumeOnCurrentTab);
+  continueEntryRef.current=resumeOnCurrentTab;
+  const validContinueEntry=resumeOnCurrentTab && resumeOnCurrentTab.owner===activeCareerStorageOwner(window.localStorage,currentUser) ? resumeOnCurrentTab : null;
+  useEffect(()=>{
+    const resetContinue=()=>{
+      if(!continueEntryRef.current)return;
+      setContinueEntry(null);
+      setSoloExperience('hub');
+      setCurrentTab('home');
+    };
+    const cacheChanged=(event:StorageEvent)=>{
+      if(event.key===null||event.key===CAREER_STORAGE_OWNER_KEY)resetContinue();
+    };
+    window.addEventListener(CAREER_OWNER_INVALIDATED,resetContinue);
+    window.addEventListener('storage',cacheChanged);
+    return()=>{
+      window.removeEventListener(CAREER_OWNER_INVALIDATED,resetContinue);
+      window.removeEventListener('storage',cacheChanged);
+    };
+  },[setCurrentTab]);
+  useEffect(()=>{
+    if(!continueEntry||validContinueEntry)return;
+    setContinueEntry(null);
+    if(resumeOnCurrentTab){setSoloExperience('hub');setCurrentTab('home');}
+  },[continueEntry,resumeOnCurrentTab,validContinueEntry,setCurrentTab]);
   const [storeEntry,setStoreEntry]=useState<{category?: StoreCategory | 'characters'; revision:number}>(()=>({
     category: new URLSearchParams(window.location.search).get('storeCharacters') === '1' ? 'characters' : undefined,
     revision: 0,
@@ -137,7 +166,14 @@ function BallKnowerApp(){
     goToTab('store');
   },[goToTab]);
   const openGearStore=useCallback(()=>openStore('game-gear'),[openStore]);
-  const navigateToTab=useCallback((tab:AppTab)=>{if(tab==='store'){openStore();return}if(tab==='fantasy')setFantasyView('leagues');if(tab==='solo')setSoloExperience('hub');if(tab==='locker')setViewedLockerMember(null);goToTab(tab)},[goToTab,openStore]);
+  const navigateToTab=useCallback((tab:AppTab)=>{if(tab==='store'){openStore();return}if(tab==='fantasy')setFantasyView('leagues');if(tab==='solo'){setSoloExperience('hub');setContinueEntry(null)}if(tab==='legends')setContinueEntry(null);if(tab==='locker')setViewedLockerMember(null);goToTab(tab)},[goToTab,openStore]);
+  const continuePlaying=(checkpoint:HomePlayingCheckpoint)=>{
+    if (checkpoint.owner!==activeCareerStorageOwner(window.localStorage,currentUser)) return;
+    setContinueEntry(checkpoint);
+    if(checkpoint.mode==='legends'){goToTab('legends');return}
+    setSoloExperience(checkpoint.mode);
+    goToTab('solo');
+  };
   const openMemberLocker=useCallback((member:LeagueMember)=>{if(member.isAi||!member.userId)return;setLockerReturnTab(currentTab);setViewedLockerMember(member.userId===currentUser?.id?null:member);goToTab('locker')},[currentTab,currentUser?.id,goToTab]);
   const openCommunityLocker=useCallback((person:CommunityPerson)=>openMemberLocker({id:`community-${person.userId}`,userId:person.userId,userName:person.displayName,isCommissioner:false,status:'ready'}),[openMemberLocker]);
   const closeMemberLocker=useCallback(()=>{setViewedLockerMember(null);setCurrentTab(lockerReturnTab)},[lockerReturnTab]);
@@ -156,11 +192,11 @@ function BallKnowerApp(){
     {showProductChrome&&<Navbar newsEnabled={wantsNewsStrip(currentTab,fantasyView)} currentTab={currentTab} setCurrentTab={navigateToTab} onOpenAuth={()=>setIsAuthOpen(true)} onOpenCreateLeague={()=>setIsCreateLeagueOpen(true)} onOpenJoinLeague={()=>setIsJoinLeagueOpen(true)} onOpenIntro={openIntro} onOpenDatabaseModal={()=>setIsDatabaseModalOpen(true)}/>}
     {showProductChrome&&<main className={`relative z-[3] w-full pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-[env(safe-area-inset-bottom)] ${currentTab==='draft'?'bk-live-draft-viewport':''}`}>
       <ScreenErrorBoundary key={currentTab} navigationLabel={currentTab==='home'?'Go to Play':'Return home'} onNavigate={()=>navigateToTab(currentTab==='home'?'play':'home')}>
-      {currentTab==='home'&&<Suspense fallback={<ScreenFallback/>}><HomeDashboard teamTheme={favoriteTheme} onNavigate={navigateToTab} onOpenCheatSheet={openCheatSheet} onOpenCreateLeague={()=>setIsCreateLeagueOpen(true)} onOpenJoinLeague={()=>setIsJoinLeagueOpen(true)} onSelectLeague={handleSelectLeague} onViewMemberLocker={openMemberLocker}/></Suspense>}
+      {currentTab==='home'&&<Suspense fallback={<ScreenFallback/>}><HomeDashboard teamTheme={favoriteTheme} onNavigate={navigateToTab} onContinuePlaying={continuePlaying} onOpenCheatSheet={openCheatSheet} onOpenCreateLeague={()=>setIsCreateLeagueOpen(true)} onOpenJoinLeague={()=>setIsJoinLeagueOpen(true)} onSelectLeague={handleSelectLeague} onViewMemberLocker={openMemberLocker}/></Suspense>}
       <Suspense fallback={<ScreenFallback/>}>
         {currentTab==='play'&&<PlayHub onNavigate={navigateToTab}/>}
-        {currentTab==='legends'&&<BKLegends key={currentUser?.id??'guest'} owner={currentUser?.id??'guest'} onBack={goBack}/>}
-        {currentTab==='solo'&&<SoloMode initialExperience={soloExperience} onShopGear={openGearStore}/>}
+        {currentTab==='legends'&&(!continueEntry||validContinueEntry)&&<BKLegends key={currentUser?.id??'guest'} owner={currentUser?.id??'guest'} onBack={goBack} resumeCheckpoint={validContinueEntry?.mode==='legends'}/>}
+        {currentTab==='solo'&&(!continueEntry||validContinueEntry)&&<SoloMode initialExperience={soloExperience} onShopGear={openGearStore} resumeSeason={validContinueEntry?.mode==='real'&&validContinueEntry.resumeSeason}/>}
         {currentTab==='news'&&<NewsHub/>}
         {currentTab==='fantasy'&&<FantasyHub view={fantasyView} onViewChange={setFantasyView} onOpenCreateLeague={()=>setIsCreateLeagueOpen(true)} onOpenJoinLeague={()=>setIsJoinLeagueOpen(true)} onSelectLeague={handleSelectLeague}/>}
         {currentTab==='sportsbook'&&<SportsbookHub/>}
@@ -170,7 +206,7 @@ function BallKnowerApp(){
         {currentTab==='community'&&<CommunityHub onOpenAuth={()=>setIsAuthOpen(true)} onOpenTrivia={()=>goToTab('challenges')} onViewLocker={openCommunityLocker}/>}
         {currentTab==='ask'&&<AskBkHub/>}
         {currentTab==='store'&&<StoreHub key={storeEntry.revision} initialCategory={storeEntry.category} onOpenLocker={()=>goToTab('wardrobe')} onOpenGauntlet={()=>goToTab('challenges')} onOpenAuth={()=>setIsAuthOpen(true)} onOpenProfile={()=>goToTab('locker')}/>}
-        {currentTab==='wardrobe'&&<PlayerClothingLocker onCreatePlayer={()=>{setSoloExperience('player');goToTab('solo');}} onShopGear={openGearStore}/>}
+        {currentTab==='wardrobe'&&<PlayerClothingLocker onCreatePlayer={()=>{setContinueEntry(null);setSoloExperience('player');goToTab('solo');}} onShopGear={openGearStore}/>}
         {currentTab==='locker'&&<LockerHub onOpenAuth={()=>setIsAuthOpen(true)} viewedMember={viewedLockerMember} onBack={viewedLockerMember?closeMemberLocker:undefined}/>}
         {currentTab==='partners'&&<PartnersPage onBack={()=>setCurrentTab('home')}/>}
         {(currentTab==='lobby'||currentTab==='simulation')&&!activeLeague&&<div className="mx-auto flex min-h-[50dvh] max-w-xl items-center justify-center px-4 text-center"><div className="rounded-2xl border border-white/10 bg-[#0d141f] p-6"><h2 className="text-2xl font-black">Choose a league to continue</h2><p className="mt-3 text-sm leading-6 text-zinc-400">Your league lobby and results are available inside Fantasy.</p><button type="button" onClick={()=>navigateToTab('fantasy')} className="mt-5 min-h-12 w-full rounded-xl bg-[#D9B43B] px-5 text-sm font-bold text-black">Open Fantasy</button></div></div>}

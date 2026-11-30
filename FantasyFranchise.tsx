@@ -1,3 +1,4 @@
+import { parseFantasyFranchiseSave, type FantasyIdentity, type FantasySave } from './soloFantasySave';
 import {SectionArtwork} from './SectionArtwork';
 import {SoloPlayerIdentity,SoloPlayerLink,SoloPortrait,SoloQuickView} from './solo/SoloPresentation';
 import { BroadcastStage } from './BroadcastScene';
@@ -18,16 +19,12 @@ import {
   FANTASY_DRAFT_ROUNDS,
   FANTASY_ROSTER_REQUIREMENTS,
   makeFantasyUserPick,
-  isValidFantasyDraftState,
   SOLO_FRANCHISE_SAVE_KEYS,
 } from './soloFranchiseEngine';
 import { SOLO_TEAM_THEMES } from './soloUniverse';
 import { Player } from './types';
 
 type Props = { onBack: () => void };
-type FantasyIdentity = { leagueName: string; teamName: string; location: string; logoUrl: string };
-type FantasySave = { version: 3; draft: FantasyDraftState; seasonStarted: boolean; identity: FantasyIdentity };
-
 const STOCK_LOGOS = [
   { name: 'Flight Collective', url: '/solo-fantasy-logos/flight-collective.jpeg' },
   { name: 'Gridiron Shield', url: '/solo-fantasy-logos/gridiron-shield.jpeg' },
@@ -39,10 +36,7 @@ function restoreFantasy(): FantasySave | null {
   try {
     const raw = localStorage.getItem(SOLO_FRANCHISE_SAVE_KEYS.fantasy);
     if (!raw) return null;
-    const saved = JSON.parse(raw);
-    const draft = saved?.draft;
-    if (saved?.version !== 3 || typeof saved.seasonStarted !== 'boolean' || !saved.identity || ![saved.identity.leagueName, saved.identity.teamName, saved.identity.location, saved.identity.logoUrl].every((field: unknown) => typeof field === 'string' && field.trim()) || !isValidFantasyDraftState(draft, saved.seasonStarted)) return null;
-    return saved;
+    return parseFantasyFranchiseSave(raw);
   } catch {
     return null;
   }

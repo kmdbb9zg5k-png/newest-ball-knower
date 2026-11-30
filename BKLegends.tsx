@@ -8,6 +8,7 @@ import {
   gameSquad, goalText, initialLegends, isLegendsResult, linkedReceivers, loadLegends, openStarter, opponentName, packOptionCount, packTier, playerOverall, recordClear,
   revealPack, squadOverall, swapIncompletePack, trainCard, trainingOffer, workhorseProgress, type LegendsResult, type LegendsState, type PackTier, type Position, type Scenario,
 } from './bkLegends';
+import { legendsSaveKey } from './careerStorageIdentity';
 import './bkLegends.css';
 
 const format = new Intl.NumberFormat('en-US');
@@ -49,13 +50,13 @@ type Attempt = { token: string; scenario: Scenario; lineup: string[]; ghostTarge
 const attemptKey = (token: string) => 'bk-legends-attempt:' + token;
 const fieldUrl = (attempt: Attempt) => '/play-moment-3d-preview.html?' + new URLSearchParams({ bkLegends: attempt.token });
 
-export default function BKLegends({ onBack, owner }: { onBack: () => void; owner: string }) {
-  const key = 'bk-legends-v1:' + owner;
+export default function BKLegends({ onBack, owner, resumeCheckpoint = false }: { onBack: () => void; owner: string; resumeCheckpoint?: boolean }) {
+  const key = legendsSaveKey(owner);
   const [save, setSave] = useState(() => {
     try { return loadLegends(localStorage, key); } catch { return initialLegends(); }
   });
   const saveRef = useRef(save);
-  const [section, setSection] = useState<typeof sections[number]>('Campaign');
+  const [section, setSection] = useState<typeof sections[number]>(() => resumeCheckpoint && save.pack ? 'Packs' : 'Campaign');
   const [chapter, setChapter] = useState(Math.min(7, Math.floor(save.complete / 10)));
   const [group, setGroup] = useState<typeof groups[number]>('Offense');
   const [slot, setSlot] = useState(5);
@@ -84,9 +85,10 @@ export default function BKLegends({ onBack, owner }: { onBack: () => void; owner
         setSave(latest);
         return 'unchanged';
       }
-      localStorage.setItem(key, JSON.stringify(next));
-      saveRef.current = next;
-      setSave(next);
+      const checkpoint = { ...next, lastPlayedAt: Date.now() };
+      localStorage.setItem(key, JSON.stringify(checkpoint));
+      saveRef.current = checkpoint;
+      setSave(checkpoint);
       if (message) setNotice(message);
       return 'saved';
     } catch {
