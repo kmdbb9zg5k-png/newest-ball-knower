@@ -1,4 +1,5 @@
 import {cpuFourthDown,cpuPassProbability} from './cpu-offense.js?v=contact-possession-57';
+import {teamPassPlan} from './team-tendencies.js';
 /** Five-minute arcade rules. Pure state transitions; no timers or DOM. */
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 export const fullInitialDrive = (mode = 'five-minute') => ({ ball: 25, down: 1, toGo: 10, clock: mode === 'two-minute' || mode === 'arena' ? 120 : 300, score: mode === 'two-minute' ? 23 : 0, plays: 0 });
@@ -132,16 +133,20 @@ export function fullCpuPlay(s, d, config, random = Math.random) {
   const desperation = !s.overtime && d.clock <= 120 && deficit > 0;
   const kick=fullCpuKickChoice(s,d,team.kicker.overall);
   if(kick)return fullKick(s,d,'away',kick,team,random);
-  const pass = random() < cpuPassProbability({clock:d.clock,deficit,toGo:c.toGo,overtime:s.overtime});
+  const situation = {clock:d.clock,deficit,toGo:c.toGo,overtime:s.overtime,down:c.down};
+  const pass = random() < cpuPassProbability(situation, config.tendencies);
   const edge = clamp((team.offense - home.defense + (config.level.id === 'rookie' ? -7 : config.level.id === 'all-pro' ? 5 : 0)) / 100, -.2, .2);
   const roll = random(), quarterback = team.lineup[5];
-  const runner = team.lineup[pass ? 7 + Math.floor(random() * 4) : 6];
+  const receiverRoll = pass ? random() : 0;
+  const passPlan = pass ? teamPassPlan(situation, config.tendencies, receiverRoll) : null;
+  const runner = team.lineup[pass ? 7 + Math.floor((passPlan?.choice ?? receiverRoll) * 4) : 6];
   let reason, gain = 0, incomplete = false, sack = false, interception = false;
   if (pass && roll < .045 - edge * .06) { interception = true; reason = 'INTERCEPTED'; }
   else if (pass && roll < .12 - edge * .15) { sack = true; gain = -Math.round(3 + random() * 6); reason = `${quarterback.name} SACKED`; }
   else if (pass && roll < .39 - edge) { incomplete = true; reason = `${quarterback.name} · INCOMPLETE`; }
   else {
     gain = pass ? Math.round(3 + random() * 18 + edge * 20) : Math.round(-2 + random() * 11 + edge * 15);
+    if (passPlan) gain += passPlan.deep ? 4 : -3;
     if (random() < .055 + edge * .08) gain += Math.round(12 + random() * 22);
     reason = pass ? `${quarterback.name} → ${runner.name}` : `${runner.name} RUN`;
   }

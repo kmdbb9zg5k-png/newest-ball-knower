@@ -1,8 +1,11 @@
+import {isNeutralTendencyDown} from './team-tendencies.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 // A trailing offense is already in its final-drive offense inside two minutes.
-export function cpuPassProbability({clock=120,deficit=0,toGo=10,overtime=0}={}){
+export function cpuPassProbability({clock=120,deficit=0,toGo=10,overtime=0,down}={}, tendencies){
  if(!overtime&&clock<=120&&deficit>0)return toGo<=2&&clock>35?.65:.92;
- return toGo>7?.76:!overtime&&clock<90&&deficit<0?.25:.43;
+ const ordinary=toGo>7?.76:!overtime&&clock<90&&deficit<0?.25:.43;
+ if(!tendencies||!isNeutralTendencyDown({clock,deficit,toGo,overtime,down}))return ordinary;
+ return clamp(ordinary+tendencies.passBias,.18,.88);
 }
 /** Decisions use visible player positions and closing speed, never the user's input. */
 export function cpuRead(actors,{snapZ,elapsed,toGo,level='pro',clock=120,deficit=0}){

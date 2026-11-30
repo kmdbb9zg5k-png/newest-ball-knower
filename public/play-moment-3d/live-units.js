@@ -7,6 +7,7 @@ import {QB_THROW_RELEASE} from './quarterback.js?v=football-finish-21';
 import {cpuRead,cpuPassProbability} from './cpu-offense.js?v=contact-possession-57';
 import {DEFENSE_PLAYS,DEFENSE_FORMATIONS,defenseAlignment,defenseAssignment,nearestDefender,defensiveTackleChance,defensiveDiagram} from './defense-playbook.js?v=contact-camera-11';
 import {PASSES,formationForPlay} from './playbook.js?v=contact-camera-11';
+import {teamPassConcept,teamPassPlan} from './team-tendencies.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const returnKick=kind=>kind==='kickoff'||kind==='punt';
 const goalKick=kind=>kind==='extra-point'||kind==='field-goal';
@@ -62,7 +63,10 @@ export function createLiveUnits({config, getActors, inputVector, onResult, onSim
  function adjustAim(x,z,dt){const goal=goalKick(state.kind);state.aim.x=clamp(state.aim.x+x*(goal?-1:1)*dt*(goal?5:16),goal?-8:-24,goal?8:24);if(goal)state.aim.y=clamp(state.aim.y+z*dt*4,1,9);else state.aim.z=state.kind==='punt'?clamp(state.aim.z-z*dt*14,state.puntLine-60,state.puntLine-25):clamp(state.aim.z-z*dt*14,11,38);$('kickAimStick').setAttribute('aria-valuenow',state.aim.x.toFixed(1));$('kickAimStick').setAttribute('aria-valuetext',goal?`Target ${Math.abs(state.aim.x).toFixed(1)} yards ${state.aim.x>0?'left':'right'}, ${state.aim.y.toFixed(1)} high`:`Landing at own ${Math.round(state.aim.z-10)}, ${Math.abs(state.aim.x).toFixed(1)} yards ${state.aim.x>0?'right':'left'}`);}
  function start(kind,{ball=25,down=1,toGo=10,clock=120,kicking='away',conversion=false,deficit=0,overtime=0,preferredDefender=null}={}){
   const a=getActors();paused=false;press=0;shift=0;closePanels();resetAimInput();
-  state={kind,stage:kind==='defense'?'pre':'kick',book:kind==='defense',ball,down,toGo,snapZ:ball+10,time:0,liveTime:0,clock,deficit,overtime,carrier:5,controlled:kind==='defense'?(preferredDefender>=11&&preferredDefender<22?preferredDefender:16):kicking==='away'?6:16,flight:null,pass:false,target:null,switched:false,action:null,actionUntil:0,cooldown:0,shedUntil:0,switchUntil:0,kicking,conversion,result:null,simNext:false,route:PASSES.filter(p=>!p.fake)[Math.floor(random()*PASSES.filter(p=>!p.fake).length)],power:0,timing:false,aim:{x:0,y:5.5,z:18}};
+  const routeRoll=random(), routes=PASSES.filter(play=>!play.fake);
+  const passPlan=kind==='defense'?teamPassPlan({down,toGo,clock,deficit,overtime},config.tendencies,routeRoll):null;
+  const route=teamPassConcept(routes,passPlan,routeRoll);
+  state={kind,stage:kind==='defense'?'pre':'kick',book:kind==='defense',ball,down,toGo,snapZ:ball+10,time:0,liveTime:0,clock,deficit,overtime,carrier:5,controlled:kind==='defense'?(preferredDefender>=11&&preferredDefender<22?preferredDefender:16):kicking==='away'?6:16,flight:null,pass:false,target:null,switched:false,action:null,actionUntil:0,cooldown:0,shedUntil:0,switchUntil:0,kicking,conversion,result:null,simNext:false,route,power:0,timing:false,aim:{x:0,y:5.5,z:18}};
   a.forEach(p=>{p.hasBall=false;p.engaged=false;p.fallen=false;p.action=null;p.throwT=0;p.ballTarget=null;p.lookTarget=null;p.receiving=false;p.pursuitRead=null;p.qbPocket=false;p.kickShed=false;p.unitBlock=null;p.unitShedUntil=0;p.unitContactReady=0;p.contactRole=null;p.contactWith=null;p.contactTarget=null;p.contactStartHeading=undefined;p.actionT=0;p.vx=p.vz=0;});
   if(kind==='defense') {const f=formationForPlay(state.route);[5,6,7,8,9,10].forEach((id,i)=>{a[id].x=a[id].startX=f.positions[i][0];a[id].z=a[id].startZ=state.snapZ+f.positions[i][1];a[id].heading=0;});a[8].role=f.fullback?'RB':'WR';align();a[2].hasBall=true;state.stagedBall=[a[2].x,.42,state.snapZ-.2];}
   else if(kind==='punt'){
@@ -163,7 +167,7 @@ export function createLiveUnits({config, getActors, inputVector, onResult, onSim
   const actors=getActors();
   state.stage='snap';
   state.startedAt=state.time;
-  state.pass=random()<cpuPassProbability(state);
+  state.pass=random()<cpuPassProbability(state,config.tendencies);
   state.hot=call.blitz.length>0&&random()<clamp((actors[5].ratings.awareness||75)/100,.5,.95);
   state.passAt=(config.level.id==='rookie'?2.2:config.level.id==='all-pro'?1.3:1.7)+random()*1.1;
   actors[2].hasBall=false;

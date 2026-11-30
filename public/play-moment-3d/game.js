@@ -1,5 +1,6 @@
 import {showGameFailure} from './game-failure.js';
 import {createDefenseScout,scoutingFeedback} from './adaptive-defense.js?v=possession-halftime-1';
+import {teamTendencies,teamDefensiveCall} from './team-tendencies.js';
 import {inMiniChallenge} from '../mini-challenge-bridge.js';
 import {ATHLETE_ROSTER_SLOTS,gameAthlete as sanitizeGameAthlete,hasStoredGameAccount,readGuestGameAthlete} from './game-athlete.js?v=locker-athlete-2';
 import {readLegendsField,setLegendsStart,reportLegendsResult,finishLegendsGhost} from './legends-field.js';
@@ -502,6 +503,7 @@ export async function start(){
  let mini=fullGame?newFullSession():null;
  // Restrict the initial rollout to noncompetitive five-minute games; keep Legends replay rules pinned.
  const adaptiveEnabled=miniConfig?.mode==='five-minute'&&!legends&&!inMiniChallenge()&&miniConfig.level.id!=='rookie';
+ if(adaptiveEnabled)miniConfig.tendencies=teamTendencies(miniConfig.matchup.away);
  const newDefenseScout=()=>adaptiveEnabled?createDefenseScout(miniConfig.level.id):null;
  let defenseScout=newDefenseScout(),scoutReport=null;
  function continuePossession(){
@@ -509,9 +511,11 @@ export async function start(){
  }
  function chooseDefense(openHuddle,scoutEligible){
   const situational=legends?.boss?summitDefensiveCall(drive):situationalDefensiveCall(drive);
-  const fallback=DEFENSIVE_CALLS.indexOf(situational);
-  const choice=scoutEligible&&mini?.possession==='home'&&!mini.conversion&&!conversionDrive
-   ?defenseScout?.chooseCall(drive,fallback,{openHuddle,overtime:mini.overtime})
+  const useScout=defenseScout&&scoutEligible&&mini.possession==='home'&&!mini.conversion&&!conversionDrive;
+  const ordinary=useScout?teamDefensiveCall(DEFENSIVE_CALLS,drive,miniConfig.tendencies,situational):situational;
+  const fallback=DEFENSIVE_CALLS.indexOf(ordinary);
+  const choice=useScout
+   ?defenseScout.chooseCall(drive,fallback,{openHuddle,overtime:mini.overtime})
    :null;
   defensiveCallIndex=choice?.index??fallback;
   defensiveCall=DEFENSIVE_CALLS[defensiveCallIndex];
