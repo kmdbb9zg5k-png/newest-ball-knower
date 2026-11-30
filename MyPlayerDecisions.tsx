@@ -1,4 +1,4 @@
-import {MyPlayerArtwork} from './MyPlayerArtwork';
+import {MyPlayerArtwork} from './MyPlayerArtwork.tsx';
 import React from 'react';
 import {careerCoach,decisions,filmCase,type CoachChoice} from './myPlayerDecisions';
 import {teamName,type CareerArc} from './myPlayerArc';

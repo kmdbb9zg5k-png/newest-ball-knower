@@ -1,6 +1,6 @@
 import {withGameCharacter} from './gameAthleteAppearance';
 import {useGameAthlete} from './useGameAthlete';
-import {MyPlayerArtwork} from './MyPlayerArtwork';
+import {MyPlayerArtwork} from './MyPlayerArtwork.tsx';
 import {dressMyAthlete} from './athleteWardrobe';
 import {usePlayerOutfit} from './usePlayerOutfit';
 import OfficialCombineResults,{type OfficialCombineEntry} from './OfficialCombineResults';

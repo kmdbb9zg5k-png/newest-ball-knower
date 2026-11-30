@@ -28,7 +28,7 @@ import type {StoreCategory} from './storeCatalog';
 
 const PushNotificationBridge=lazy(()=>import('./PushNotificationBridge'));
 const AuthModal=lazy(()=>import('./AuthModal').then(module=>({default:module.AuthModal})));
-const BKLegends=lazy(()=>import('./BKLegends'));
+const BKLegends=lazy(()=>import('./BKLegends.tsx'));
 const PlayHub=lazy(()=>import('./PlayHub').then(module=>({default:module.PlayHub})));
 const HomeDashboard=lazy(()=>import('./HomeDashboard').then(module=>({default:module.HomeDashboard})));
 const SoloMode=lazy(()=>import('./SoloMode').then(module=>({default:module.SoloMode})));

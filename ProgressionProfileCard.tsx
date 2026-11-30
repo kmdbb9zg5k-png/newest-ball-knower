@@ -4,7 +4,7 @@ import { fetchProgressionProfile, fetchPublicProgressionProfile, type Achievemen
 import { gradeVerifiedPredictionPicks, loadVerifiedPredictionPicks, type VerifiedPredictionPick } from './modeProgressionCloud';
 import { readAthletePassport } from './athletePassport';
 import { supabase } from './supabase';
-import { ProfileAthleteShowcase } from './ProfileAthleteShowcase';
+import { ProfileAthleteShowcase } from './ProfileAthleteShowcase.tsx';
 import { ProfileLockerView } from './ProfileLockerView';
 
 type Props = { targetUserId?: string; targetDisplayName?: string; identity?: React.ReactNode };

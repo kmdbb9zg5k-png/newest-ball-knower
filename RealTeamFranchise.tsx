@@ -17,7 +17,7 @@ import {
 import { FranchiseSeason, restoreFranchiseNewsSnapshot, restoreFranchiseWeeklySeason, type FranchiseBriefingSection, type FranchiseWeeklySeason } from "./FranchiseSeason";
 import { FranchiseWeeklyBriefing } from "./FranchiseWeeklyBriefing";
 import { buildFranchiseWeeklyBriefing } from "./franchiseWeeklyBriefingRules";
-import { FranchiseNews } from "./FranchiseNews";
+import { FranchiseNews } from "./FranchiseNews.tsx";
 import { FranchiseContractsPanel } from "./FranchiseContractsPanel";
 import { evaluateFranchiseContract, franchiseContractYear, type FranchiseContractOffer } from "./franchiseContracts";
 import { calculateTeamRatings } from "./evaluation";

@@ -12,7 +12,7 @@ import {
   STORE_CATEGORIES, STORE_PRODUCTS,
   practiceAsset, storeCoverImage, storeImage, storePrice, type StoreCategory, type StoreFilter, type StoreProduct,
 } from './storeCatalog';
-import StoreCart, { useStoreCart } from './StoreCart';
+import StoreCart, { useStoreCart } from './StoreCart.tsx';
 import { formatStoreAmount } from './storeCart';
 import './store.css';
 import './bkf-drop.css';

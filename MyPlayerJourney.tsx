@@ -1,4 +1,4 @@
-import {MyPlayerArtwork} from './MyPlayerArtwork';
+import {MyPlayerArtwork} from './MyPlayerArtwork.tsx';
 import {MY_PLAYER_JOURNEY_SCENES,myPlayerDraftScene} from './myPlayerArtwork';
 import {CareerSection} from './CareerTabs';
 import {CareerDialogue,CareerPortrait} from './MyPlayerCareer.tsx';

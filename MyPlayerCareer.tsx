@@ -1,6 +1,6 @@
 import {useGameAthlete} from './useGameAthlete';
 import {storeImage} from './storeCatalog';
-import {MyPlayerArtwork} from './MyPlayerArtwork';
+import {MyPlayerArtwork} from './MyPlayerArtwork.tsx';
 import {MY_PLAYER_CONVERSATION_SCENES,myPlayerPreparationScene,type MyPlayerScene} from './myPlayerArtwork';
 import {ModeHelp} from './ModeHelp';
 import {dressMyAthlete} from './athleteWardrobe';

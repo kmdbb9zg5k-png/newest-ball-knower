@@ -1,5 +1,5 @@
-import {MyPlayerArtwork} from './MyPlayerArtwork';
-import { OwnerArtwork } from './OwnerArtwork';
+import {MyPlayerArtwork} from './MyPlayerArtwork.tsx';
+import { OwnerArtwork } from './OwnerArtwork.tsx';
 import { AgentArtwork } from './AgentArtwork';
 import { useState } from 'react';
 import { ArrowRight, Clock3, Flame } from 'lucide-react';

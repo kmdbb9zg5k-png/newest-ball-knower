@@ -3,6 +3,7 @@ import {supabase} from './supabase';
 import {readLockerState,refreshLocker,resetLockerIdentity} from './lockerCommerceClient';
 export default function LockerAccountSync(){
  useEffect(()=>{
+  if(!supabase)return;
   let active=true;
   const refresh=()=>{if(active)void refreshLocker();};
   const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
