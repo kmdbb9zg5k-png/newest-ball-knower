@@ -168,6 +168,12 @@ export function franchiseSchedule(userTeamAbbr: string): TeamTheme[] {
   return rotated.filter(team => team.abbr !== userTeamAbbr).slice(0, 17);
 }
 
+export function franchiseScheduleForYear(teamAbbr: string, year: number): TeamTheme[] {
+  const base = franchiseSchedule(teamAbbr);
+  const offset = ((year - 2026) * 7) % base.length;
+  return [...base.slice(offset), ...base.slice(0, offset)];
+}
+
 export function makeFranchiseOpponent(
   team: TeamTheme,
   roster: Player[],
