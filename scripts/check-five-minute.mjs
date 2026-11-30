@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {rememberOffense,adaptiveDefenseIndex,createDefenseScout,scoutingFeedback} from '../public/play-moment-3d/adaptive-defense.js';
+import {rememberOffense,adaptiveDefenseIndex,calledRunSide,createDefenseScout,scoutingFeedback} from '../public/play-moment-3d/adaptive-defense.js';
 const priorRuns=Array(8).fill('run'), priorPasses=Array(8).fill('pass'), balanced=['run','pass','run','pass','run','pass','run','pass'];
 const scoutDrive={ball:40,down:1,toGo:10,clock:150,plays:6};
 assert.equal(adaptiveDefenseIndex(priorRuns,scoutDrive,'rookie',4),4);
@@ -32,11 +32,11 @@ assert.equal(rememberOffense(conceptHistory('run','zone',8),'pass','mesh').lengt
 const opening = {ball:30,down:1,toGo:10,clock:235,plays:6};
 const read = (scout, overrides={}, opts={}) => scout.chooseCall({...opening,...overrides},4,{openHuddle:true,overtime:0,...opts});
 const scout = createDefenseScout('all-pro');
-assert.deepEqual(read(scout),{index:4,report:null});
+assert.deepEqual(read(scout),{index:4,frontShift:0,report:null});
 for (const playId of ['stretch','stretch','stretch','zone']) scout.recordSnap('run',playId,270);
 assert.equal(read(scout).report.source,'recent');
 scout.beginPossession();
-assert.deepEqual(read(scout),{index:4,report:{mode:'run',playId:'stretch',source:'possession'}});
+assert.deepEqual(read(scout),{index:4,frontShift:0,report:{mode:'run',playId:'stretch',source:'possession'}});
 assert.equal(scoutingFeedback(read(scout).report,'STRETCH'), 'New drive scouting · Defense noticed repeated STRETCH. Switch concepts.');
 scout.recordSnap('pass','mesh',230);
 scout.recordSnap('pass','mesh',225);
@@ -52,7 +52,7 @@ for (let n=0;n<6;n++) half.recordSnap('run','zone',149);
 half.beginPossession();
 assert.equal(read(half,{clock:150},{openHuddle:false}).report?.source,'possession');
 const atHalftime=read(half,{clock:149});
-assert.deepEqual(atHalftime,{index:2,report:{mode:'pass',playId:'verts',source:'halftime'}});
+assert.deepEqual(atHalftime,{index:2,frontShift:0,report:{mode:'pass',playId:'verts',source:'halftime'}});
 assert.equal(read(half,{clock:149,plays:8}).index,4,'Every third call stays situational');
 assert.equal(read(half,{clock:149,ball:80}).index,4,'Red-zone calls stay situational');
 assert.equal(read(half,{clock:149,down:3,toGo:7}).index,4,'Long-yardage calls stay situational');
@@ -69,7 +69,28 @@ assert.equal(read(createDefenseScout('all-pro'),{clock:130}).report,null,'Rematc
 const rookie = createDefenseScout('rookie');
 for (let n=0;n<10;n++) rookie.recordSnap('pass','mesh',280);
 rookie.beginPossession();
-assert.deepEqual(read(rookie,{clock:140}),{index:4,report:null});
+assert.deepEqual(read(rookie,{clock:140}),{index:4,frontShift:0,report:null});
+
+const runsRight = createDefenseScout('pro');
+const runsLeft = createDefenseScout('pro');
+const runsBalanced = createDefenseScout('pro');
+const stretchPlay = {path:[[0,0],[1,0],[11,3]]};
+assert.equal(calledRunSide(stretchPlay,1),1);
+assert.equal(calledRunSide(stretchPlay,-1),-1);
+assert.equal(calledRunSide({...stretchPlay,option:true},1),0);
+assert.equal(calledRunSide({...stretchPlay,path:[...stretchPlay.path,[-4,6]]},1),0);
+for(let i=0;i<6;i++){
+  runsRight.recordSnap('run','stretch',250,1);
+  runsLeft.recordSnap('run','stretch',250,-1);
+  runsBalanced.recordSnap('run','stretch',250,i%2===0?1:-1);
+}
+assert.equal(read(runsRight).frontShift,.85);
+assert.equal(read(runsLeft).frontShift,-.85);
+assert.equal(read(runsBalanced).frontShift,0);
+assert.equal(read(runsRight,{plays:8}).frontShift,0);
+assert.equal(read(runsLeft,{ball:80}).frontShift,0);
+assert.equal(read(runsRight,{clock:35}).frontShift,0);
+assert.match(scoutingFeedback(read(runsRight).report,'STRETCH'),/outside runs in the same direction/);
 
 import {fullInitialDrive,fullSession,fullContinue,fullPossessionEnd,fullExpired,fullOffenseEnd,fullCpuPlay,fullKick,fullRecord} from '../public/play-moment-3d/five-minute.js';
 import {miniGameFromSearch,miniSnap,miniBetweenPlays,miniSpike} from '../public/play-moment-3d/mini-games.js';
