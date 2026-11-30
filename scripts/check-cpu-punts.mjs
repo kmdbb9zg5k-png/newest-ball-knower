@@ -11,4 +11,30 @@ const s=fullSession('five-minute',true),d=fullInitialDrive();s.possession='away'
 const ot=fullSession();ot.overtime=1;assert(!fullPuntResult(ot,fullInitialDrive(),{kicking:'home'}));
 const cpu=fullSession();cpu.cpu={ball:53,down:4,toGo:10};assert.equal(fullCpuKickChoice(cpu,fullInitialDrive()),'punt');
 for(const event of [{safety:true},{interception:true}]){const s=fullSession('five-minute',true),d=fullInitialDrive();fullPuntResult(s,d,{kicking:'home',ball:30,...event});assert.equal(s.pending,'home');assert.equal(s.nextBall,event.safety?35:70);assert.equal(d.score,event.safety?2:0);}
-console.log('PASS fourth-down score/time/field-position/kicker/OT choices, pressure reaction, punt possession, clock, duplicate guard and return TD.');
+const actor=(index,x,z,vx=0,vz=0)=>({index,x,z,vx,vz,ratings:{awareness:85},fallen:false,engaged:false});
+const pressureActors=Array.from({length:22},(_,index)=>actor(index,26,110));
+for(const [index,x,z] of [[5,0,35],[6,8,38],[7,0,48],[8,24,55],[9,-24,51],[10,-5,50],
+                         [11,-3,35],[13,8,42],[14,24,55],[15,-24,51],[16,-5,50]]){
+ pressureActors[index]=actor(index,x,z);
+}
+const pocket={snapZ:40,elapsed:1.1,toGo:7};
+const baseline=overrides=>cpuRead(pressureActors,{...pocket,...overrides});
+const projected=overrides=>cpuRead(pressureActors,{...pocket,projectPressureReads:true,...overrides});
+
+pressureActors[12]=actor(12,3.7,49,-5,-1);
+assert.equal(baseline().target,7);
+assert.deepEqual(projected(),{action:'throw',target:6,pressure:true,quick:true},'A defender closing the catch point forces the checkdown');
+pressureActors[12]=actor(12,3,43,-8);
+assert.equal(baseline().target,7);
+assert.equal(projected().target,6,'A defender crossing the lane during flight forces the checkdown');
+pressureActors[12]=actor(12,3.7,49,5,1);
+assert.deepEqual(projected(),baseline(),'A moving defender clearing the window does not force the checkdown');
+assert.deepEqual(projected({elapsed:.1}),baseline({elapsed:.1}),'Projection does not accelerate QB reaction');
+pressureActors[11].fallen=true;
+assert.deepEqual(projected({elapsed:1.6}),baseline({elapsed:1.6}),'A clean pocket uses the established read');
+pressureActors[11].fallen=false;
+pressureActors[12]=actor(12,3.7,49,-5,-1);
+pressureActors[13]=actor(13,8,38);
+assert.equal(projected().action,'escape','A closed primary and covered checkdown keep the existing escape');
+
+console.log('PASS fourth-down choices, pressure reaction, projected passing lanes and catch points, punt possession, clock, duplicate guard and return TD.');

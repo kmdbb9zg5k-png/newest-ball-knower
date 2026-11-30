@@ -4,7 +4,8 @@ import {contactFallProgress,updateContactTarget,handoffRunnerPoint,handoffBall} 
 import {referenceCarryFrame,referencePocketFrame,referenceDefenseFrame} from './reference-camera.js?v=contact-possession-57';
 import {routePoint,pursuitRead,contactImpact} from './football-flow.js?v=complete-flow-46';
 import {QB_THROW_RELEASE} from './quarterback.js?v=football-finish-21';
-import {cpuRead,cpuPassProbability} from './cpu-offense.js?v=contact-possession-57';
+import {cpuRead,cpuPassProbability,CPU_QUICK_THROW_SECONDS,cpuPassFlightSeconds} from './cpu-offense.js?v=projected-quick-reads-1';
+import {inMiniChallenge} from '../mini-challenge-bridge.js';
 import {DEFENSE_PLAYS,DEFENSE_FORMATIONS,defenseAlignment,defenseAssignment,nearestDefender,defensiveTackleChance,defensiveDiagram} from './defense-playbook.js?v=contact-camera-11';
 import {PASSES,formationForPlay} from './playbook.js?v=contact-camera-11';
 import {teamPassConcept,teamPassPlan} from './team-tendencies.js';
@@ -17,6 +18,7 @@ const pathPoint=(path,d)=>routePoint(path,d,false);
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /** On-field defense and kick returns. Actors/rendering are shared with offense. */
 export function createLiveUnits({config, getActors, inputVector, onResult, onSimulate, onStatus, defenseTimeout, getDefenseTimeout, getAspect=()=>2, random=Math.random}) {
+ const projectPressureReads=config.mode==='five-minute'&&['pro','all-pro'].includes(config.level.id)&&!config.legendsTitle&&!inMiniChallenge();
  let aimPointer=null,aimInput=[0,0];
  let state=null, call=DEFENSE_PLAYS[0],formation='4–3', art=false,press=0,shift=0,paused=false;
  const root=document.createElement('section');root.id='liveUnits';root.hidden=true;
@@ -298,14 +300,14 @@ export function createLiveUnits({config, getActors, inputVector, onResult, onSim
    for(const p of defense){if(p.index===state.controlled||p.fallen)continue;const assignment=defenseAssignment(call,p.index-11,state.snapZ,a);const target=state.stage==='flight'&&state.time-state.releaseAt>.22+(100-p.ratings.awareness)*.006?a[state.target]:assignment;move(p,target.x,target.z,dt,speed(p)*(assignment.type==='rush'?.85:.82));}
    for(let i=0;i<5;i++){const block=offense[i],def=defense[i];move(block,def.x,Math.max(state.snapZ-2,def.z-.8),dt,4);if(distance(block,def)<1.3&&state.shedUntil<state.time){if((def.unitShedUntil||0)<state.time){engageBlock(block,def,dt);if(state.time-block.unitBlock.started>.65&&random()<dt*clamp(.20+(def.ratings.blockShed-block.ratings.block)*.008,.05,.65))def.unitShedUntil=state.time+.7;}else{def.engaged=false;move(def,def.x+Math.sign(def.x||1)*1.2,def.z-1,dt,3);block.unitBlock=null;}}}
    if(state.stage==='pass'){
-    const read=cpuRead(a,{snapZ:state.snapZ,elapsed:state.time-state.snapTime,toGo:state.toGo,level:config.level.id,clock:state.clock,deficit:state.deficit});state.read=read.action;state.pressure=read.pressure;
+    const read=cpuRead(a,{snapZ:state.snapZ,elapsed:state.time-state.snapTime,toGo:state.toGo,level:config.level.id,clock:state.clock,deficit:state.deficit,projectPressureReads:projectPressureReads&&!state.windup});state.read=read.action;state.pressure=read.pressure;
     const sacker=defense.find(p=>p.index!==state.controlled&&!p.fallen&&!p.engaged&&distance(p,a[5])<1);if(sacker){beginTackle(sacker,a[5],false,{reason:'SACK',gain:Math.round(a[5].z-state.snapZ),sack:true});return;}
     if(!state.windup){
      if(read.action==='throw'){state.target=read.target;state.windup=state.time;state.quickRelease=read.quick;}
      else if(read.action==='away'){state.throwAway=true;state.target=6;state.windup=state.time;}
      else if(read.action==='escape'){move(a[5],clamp(a[5].x+read.side*5,-23,23),a[5].z+2,dt,speed(a[5])*.9);if(a[5].z>state.snapZ+.2){state.stage='run';state.pass=false;state.scramble=true;a[5].qbPocket=false;refresh();}}
     }
-    if(state.windup){a[5].throwDuration=state.quickRelease?.43:.56;a[5].throwT=clamp((state.time-state.windup)/a[5].throwDuration,.01,1);a[5].throwStyle='bullet';const facing=a[state.target];if(facing){const aim=Math.atan2(facing.x-a[5].x,facing.z-a[5].z);a[5].heading+=Math.atan2(Math.sin(aim-a[5].heading),Math.cos(aim-a[5].heading))*Math.min(1,dt*18);}if(a[5].throwT>=QB_THROW_RELEASE){const target=a[state.target],duration=.35+Math.abs(target.z-a[5].z)*.016;state.flight={from:[a[5].x,1.8,a[5].z],to:state.throwAway?[Math.sign(a[5].x||1)*30,1,state.snapZ+3]:[clamp(target.x+target.vx*duration,-26,26),1.6,clamp(target.z+target.vz*duration,10,112)],t:0,duration,arc:state.quickRelease?1.3:3,target:state.target};a[5].hasBall=false;state.stage='flight';state.releaseAt=state.time;if(!state.throwAway)autoSelect({x:state.flight.to[0],z:state.flight.to[2]});state.switched=true;refresh();}}
+    if(state.windup){a[5].throwDuration=state.quickRelease?CPU_QUICK_THROW_SECONDS:.56;a[5].throwT=clamp((state.time-state.windup)/a[5].throwDuration,.01,1);a[5].throwStyle='bullet';const facing=a[state.target];if(facing){const aim=Math.atan2(facing.x-a[5].x,facing.z-a[5].z);a[5].heading+=Math.atan2(Math.sin(aim-a[5].heading),Math.cos(aim-a[5].heading))*Math.min(1,dt*18);}if(a[5].throwT>=QB_THROW_RELEASE){const target=a[state.target],duration=cpuPassFlightSeconds(a[5],target);state.flight={from:[a[5].x,1.8,a[5].z],to:state.throwAway?[Math.sign(a[5].x||1)*30,1,state.snapZ+3]:[clamp(target.x+target.vx*duration,-26,26),1.6,clamp(target.z+target.vz*duration,10,112)],t:0,duration,arc:state.quickRelease?1.3:3,target:state.target};a[5].hasBall=false;state.stage='flight';state.releaseAt=state.time;if(!state.throwAway)autoSelect({x:state.flight.to[0],z:state.flight.to[2]});state.switched=true;refresh();}}
    }else{
     const f=state.flight;f.t+=dt/f.duration;
     if(!state.throwAway&&state.actionUntil>=state.time&&!state.actionTried){const p=a[state.controlled],t=clamp(f.t,0,1),ball=f.from.map((v,i)=>v+(f.to[i]-v)*t);ball[1]+=Math.sin(Math.PI*t)*f.arc;const gap=Math.hypot(p.x-ball[0],p.z-ball[2]);if(!p.fallen&&gap<1.9&&ball[1]<2.9&&ball[1]>.45){p.ballTarget=ball;p.receiving=true;state.actionTried=true;if(state.action==='swat'){finish({reason:'PASS SWATTED',incomplete:true,gain:0});return;}if(random()<clamp(.4+p.ratings.catch*.004,.4,.82)){p.hasBall=true;state.carrier=p.index;finish({reason:'INTERCEPTED',interception:true,gain:Math.round(ball[2]-state.snapZ)});return;}}}

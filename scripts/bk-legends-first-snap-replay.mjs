@@ -19,6 +19,7 @@ for (const name of [...entryFiles, ...modules]) {
   digest.update(name).update('\0').update(await readFile(new URL(name, fieldDir))).update('\0');
 }
 const rulesHash = digest.digest('hex');
+// Compatible field builds still run all original traces and exact expected outcomes.
 assert.ok(
   [fixture.rulesHash, ...(fixture.compatibleRulesHashes ?? [])].includes(rulesHash),
   'Validate the pinned traces against this rules build and starter roster: ' + rulesHash,
