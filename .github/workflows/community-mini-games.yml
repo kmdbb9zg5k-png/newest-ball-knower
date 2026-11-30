@@ -66,6 +66,7 @@ jobs:
           node scripts/football-arena-check.mjs
           node scripts/check-five-minute.mjs
           node scripts/check-five-minute-tendencies.mjs
+          node scripts/check-five-minute-matchups.mjs
           node scripts/check-cpu-punts.mjs
           node scripts/check-football-flow.mjs
           node scripts/check-reference-contact.mjs

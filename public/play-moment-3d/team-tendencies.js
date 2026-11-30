@@ -1,5 +1,6 @@
 // The five-minute roster orders the offensive line, QB, RB, receivers,
 // defensive front, linebackers and secondary in the same slots as the field.
+const OL = [0, 1, 2, 3, 4];
 const RECEIVERS = [7, 8, 9, 10];
 const WIDEOUTS = [7, 8, 9];
 const CHECKDOWNS = [6, 10];
@@ -90,4 +91,17 @@ export function teamDefensiveCall(calls, drive, tendencies, fallback) {
     if (ticket < 0) return calls.find(call => call.id === front.id) ?? fallback;
   }
   return fallback;
+}
+
+/** Compare units before kickoff. Favor the better opportunity on neutral downs. */
+export function matchupPassBias(offense, defense) {
+  const passBlocking = average(offense, OL, 'passBlocking');
+  const runBlocking = average(offense, OL, 'runBlocking');
+  const passRush = average(defense, FRONT, 'passRush');
+  const runDefense = average(defense, FRONT, 'runDefense');
+  const coverage = average(defense, SECONDARY, 'coverage');
+  const receiving = average(offense, RECEIVERS, 'receiving');
+  if ([passBlocking, runBlocking, passRush, runDefense, coverage, receiving].some(value => value === null)) return 0;
+  const passingEdge = (passBlocking - passRush) * .45 + (receiving - coverage) * .55;
+  return clamp((passingEdge - (runBlocking - runDefense)) / 125, .08);
 }

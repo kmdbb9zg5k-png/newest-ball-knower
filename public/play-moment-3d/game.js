@@ -1,6 +1,6 @@
 import {showGameFailure} from './game-failure.js';
 import {calledRunSide,createDefenseScout,scoutingFeedback} from './adaptive-defense.js?v=possession-halftime-1';
-import {teamTendencies,teamDefensiveCall} from './team-tendencies.js';
+import {teamTendencies,teamDefensiveCall,matchupPassBias} from './team-tendencies.js';
 import {inMiniChallenge} from '../mini-challenge-bridge.js';
 import {ATHLETE_ROSTER_SLOTS,gameAthlete as sanitizeGameAthlete,hasStoredGameAccount,readGuestGameAthlete} from './game-athlete.js?v=locker-athlete-2';
 import {readLegendsField,setLegendsStart,reportLegendsResult,finishLegendsGhost} from './legends-field.js';
@@ -503,7 +503,11 @@ export async function start(){
  let mini=fullGame?newFullSession():null;
  // Restrict the initial rollout to noncompetitive five-minute games; keep Legends replay rules pinned.
  const adaptiveEnabled=miniConfig?.mode==='five-minute'&&!legends&&!inMiniChallenge()&&miniConfig.level.id!=='rookie';
- if(adaptiveEnabled)miniConfig.tendencies=teamTendencies(miniConfig.matchup.away);
+ if(adaptiveEnabled){
+  const {home,away}=miniConfig.matchup;
+  const tendencies=teamTendencies(away);
+  if(tendencies)miniConfig.tendencies={...tendencies,matchupPassBias:matchupPassBias(away,home)};
+ }
  const newDefenseScout=()=>adaptiveEnabled?createDefenseScout(miniConfig.level.id):null;
  let defenseScout=newDefenseScout(),scoutReport=null,scoutShift=0;
  function continuePossession(){
