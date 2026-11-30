@@ -8,6 +8,21 @@ const requireText=(path,needles)=>{
   for(const needle of needles)if(!text.includes(needle))failures.push(`${path} is missing: ${needle}`);
 };
 
+// Vite checks .ts before .tsx. On macOS that can resolve a component
+// to a similarly named rules module unless the import includes .tsx.
+const rootSources = fs.readdirSync('.', { withFileTypes: true })
+  .filter(entry => entry.isFile() && /\.tsx?$/.test(entry.name))
+  .map(entry => entry.name);
+const typescriptStems = new Set(rootSources.filter(name => name.endsWith('.ts'))
+  .map(name => name.slice(0, -3).toLowerCase()));
+const ambiguousComponents = new Set(rootSources.filter(name => name.endsWith('.tsx'))
+  .map(name => name.slice(0, -4)).filter(name => typescriptStems.has(name.toLowerCase())));
+for (const path of rootSources) {
+  for (const [, , name] of read(path).matchAll(/(?:from\s*|import\s*\(\s*)(['"])\.\/([A-Za-z][\w-]*)\1/g)) {
+    if (ambiguousComponents.has(name)) failures.push(`${path} must import ./${name}.tsx explicitly for case-insensitive filesystems`);
+  }
+}
+
 const capacitor=JSON.parse(read('capacitor.config.json'));
 if(capacitor.appId!=='com.ballknower.ios')failures.push('Capacitor appId must be com.ballknower.ios');
 if(capacitor.appName!=='Ball Knower')failures.push('Capacitor appName must be Ball Knower');
