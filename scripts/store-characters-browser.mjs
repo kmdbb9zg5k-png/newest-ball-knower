@@ -57,7 +57,9 @@ try {
     await journey.screenshot({path:`artifacts/store-characters/bkf-journey-${width}-poster.png`});
     await journey.getByRole('button',{name:'View portrait',exact:true}).click();
     await journeyArt.evaluate(image=>image.decode());
-    assert.equal(await journeyArt.getAttribute('src'),'/store/bkf-journey-look.webp');
+    assert.equal(await journeyArt.getAttribute('src'),'/store/bkf-journey-studio.webp');
+    assert.deepEqual(await journeyArt.evaluate(image=>[image.naturalWidth,image.naturalHeight]),[1024,1536]);
+    assert.equal(await journey.locator('.bkf-drop-hero').evaluate(art=>getComputedStyle(art).aspectRatio),'2 / 3');
     assert.equal(await journeyTabs.getByRole('button',{name:'Realistic view'}).getAttribute('aria-pressed'),'true');
     assert.equal(await journey.getByText('Coming Soon',{exact:true}).count(),1);
     assert.equal(await journey.getByRole('button',{name:/add to cart|buy|3D preview/i}).count(),0);
