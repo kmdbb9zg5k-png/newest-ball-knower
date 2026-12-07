@@ -171,7 +171,7 @@ function BKFConceptDialog({ product, onClose, cartPrice, action, characterOwned,
             } else if (view === '3d') { setArt(storeImage(product.id)); setView('poster'); }
             else setView('3d');
           }}>
-            {has3d ? <BoxIcon size={21} aria-hidden="true"/> : <ImageIcon size={21} aria-hidden="true"/>}{!has3d ? (view === 'poster' ? 'View A-pose' : 'View full poster') : view === '3d' ? 'View full poster' : 'Preview in 3D'}
+            {has3d ? <BoxIcon size={21} aria-hidden="true"/> : <ImageIcon size={21} aria-hidden="true"/>}{!has3d ? (view === 'poster' ? `View ${showcase?.pose ?? 'portrait'}` : 'View full poster') : view === '3d' ? 'View full poster' : 'Preview in 3D'}
           </button>
           {action}
         </div>
