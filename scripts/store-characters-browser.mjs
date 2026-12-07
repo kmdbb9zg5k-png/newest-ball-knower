@@ -70,7 +70,7 @@ try {
     assert.equal(await store.locator('[data-store-product]').count(), catalogCount);
     for (const [name, ids] of [
       ['Tunnel Fits',['tunnel-fit','gold-standard','black-tie','ivory-standard']],
-      ['Characters',['bfk-dee','bk-femme','bkf-street-boss','bkf-youngboy','frostbite','bkf-iron-wolf','bkf-phantom','bkf-outlaw','bkf-kickflip','bkf-lowrider']],
+      ['Characters',['bk-femme','bkf-street-boss','bkf-youngboy','frostbite','bkf-iron-wolf','bkf-phantom','bkf-outlaw','bkf-kickflip','bkf-lowrider']],
       ['Player Customization',['ink-pack']],
       ['Celebrations',['end-zone-backflip']],
     ]) {
