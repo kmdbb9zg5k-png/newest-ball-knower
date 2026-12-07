@@ -4,6 +4,8 @@ import { cleanCart, cartTotal } from '../storeCart';
 import { storeConfig, storeItems, verifyStripeOrder, verifyPayPalOrder, type StoreOrder } from '../server/storeCommerce';
 assert.deepEqual(cleanCart(['gold-standard','tunnel-fit','tunnel-fit','frostbite','bfk-dee','helmet:gold-standard',null,'__proto__']), ['frostbite','gold-standard','helmet:gold-standard','tunnel-fit']);
 assert.throws(() => storeItems(['bfk-dee'], { 'bfk-dee': 100 }));
+assert.deepEqual(cleanCart(['bkf-journey', 'gold-standard']), ['gold-standard']);
+assert.throws(() => storeItems(['bkf-journey'], { 'bkf-journey': 100 }), 'Journey is a photo preview without a checkout product');
 const retiredDeePhotos = [
   'bfk-dee-apose-v2.webp',
   'bfk-dee-cover-v1.webp',

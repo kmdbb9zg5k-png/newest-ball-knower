@@ -42,6 +42,27 @@ try {
     assert.deepEqual(await featuredFits.locator('img').evaluateAll(images=>images.map(img=>img.getAttribute('src'))),
       ['/store/gold-standard.webp','/store/tunnel-fit.webp','/store/ivory-standard.webp','/store/black-tie.webp']);
     assert.equal(await store.locator('.bk-cinema-character-art img').last().getAttribute('src'),'/store/bkf-outlaw.webp');
+    const before=await page.evaluate(()=>localStorage.getItem('ballknower_solo_my_player_v2'));
+    const roster=store.getByRole('group',{name:'Featured Ball Knower characters'});
+    assert.equal(await roster.getByRole('button',{name:'BKF Dee',exact:true}).count(),0);
+    await roster.getByRole('button',{name:'BKF Journey',exact:true}).click();
+    const journey=page.getByRole('dialog',{name:'BKF Journey'});
+    const journeyTabs=journey.getByRole('group',{name:'Product view'});
+    assert.deepEqual(await journeyTabs.getByRole('button').allTextContents(),['Full poster','Realistic view']);
+    const journeyArt=journey.locator('.bkf-drop-hero img');
+    await journeyArt.evaluate(image=>image.decode());
+    assert.equal(await journeyArt.getAttribute('src'),'/store/bkf-journey.webp');
+    assert.equal(await journeyArt.evaluate(image=>getComputedStyle(image).objectFit),'contain');
+    assert.deepEqual(await journey.getByRole('listitem').allTextContents(),['Pink varsity jacket','Cargo joggers','Pink high-tops','Pink helmet']);
+    await journey.screenshot({path:`artifacts/store-characters/bkf-journey-${width}-poster.png`});
+    await journey.getByRole('button',{name:'View portrait',exact:true}).click();
+    await journeyArt.evaluate(image=>image.decode());
+    assert.equal(await journeyArt.getAttribute('src'),'/store/bkf-journey-look.webp');
+    assert.equal(await journeyTabs.getByRole('button',{name:'Realistic view'}).getAttribute('aria-pressed'),'true');
+    assert.equal(await journey.getByText('Coming Soon',{exact:true}).count(),1);
+    assert.equal(await journey.getByRole('button',{name:/add to cart|buy|3D preview/i}).count(),0);
+    assert.ok(await journey.evaluate(dialog=>dialog.scrollWidth<=dialog.clientWidth+1),'Journey dialog fits the viewport');
+    await journey.getByRole('button',{name:'Close product',exact:true}).click();
     await store.getByRole('button',{name:/view all extras/i}).click();
     const categories=store.getByRole('group',{name:'Shop categories'});
     const collectionButtons = categories.getByRole('button');
@@ -70,7 +91,7 @@ try {
     assert.equal(await store.locator('[data-store-product]').count(), catalogCount);
     for (const [name, ids] of [
       ['Tunnel Fits',['tunnel-fit','gold-standard','black-tie','ivory-standard']],
-      ['Characters',['bk-femme','bkf-street-boss','bkf-youngboy','frostbite','bkf-iron-wolf','bkf-phantom','bkf-outlaw','bkf-kickflip','bkf-lowrider']],
+      ['Characters',['bkf-journey','bk-femme','bkf-street-boss','bkf-youngboy','frostbite','bkf-iron-wolf','bkf-phantom','bkf-outlaw','bkf-kickflip','bkf-lowrider']],
       ['Player Customization',['ink-pack']],
       ['Celebrations',['end-zone-backflip']],
     ]) {
@@ -84,7 +105,6 @@ try {
     await store.getByRole('button',{name:/view all tunnel fits/i}).click();
     assert.equal(await store.locator('[data-store-product="tunnel-fit"] img').getAttribute('src'),'/store/tunnel-fit.webp');
     assert.equal(await store.locator('[data-store-product="gold-standard"] img').getAttribute('src'),'/store/gold-standard.webp');
-    const before=await page.evaluate(()=>localStorage.getItem('ballknower_solo_my_player_v2'));
     const characters = process.env.STORE_TEST_CHARACTERS?.split(',') ?? [
       'bkf-outlaw','bkf-kickflip','bkf-lowrider','bkf-iron-wolf','black-tie','ivory-standard',
       ...(width === 390 ? ['bkf-phantom'] : []),

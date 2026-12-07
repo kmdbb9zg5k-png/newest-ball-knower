@@ -155,3 +155,16 @@
 .bkf-drop-modal--iron-wolf { --store-gold:#d6dce4; border-color:#bcc7d5; }
 .bkf-drop-modal--iron-wolf .bkf-drop-shell { background:linear-gradient(145deg,#1a1d22,#090b0e 65%); }
 .bkf-drop-modal--iron-wolf .bkf-drop-title { color:#eef2f7; text-shadow:0 2px 18px #9eb8d733; }
+
+.bk-store-dialog.bkf-drop-modal--journey { --store-gold:#ffc3d8; border-color:#ef8fad; }
+.bkf-drop-modal--journey .bkf-drop-shell { background:radial-gradient(ellipse at 55% 0%,#81254355,transparent 45%),#1a0a13; }
+.bkf-drop-modal--journey .bkf-drop-brand,
+.bkf-drop-modal--journey .bkf-drop-heading p,
+.bkf-drop-modal--journey .bkf-drop-footer strong { color:#ffb6cf; }
+.bkf-drop-modal--journey .bkf-drop-close,
+.bkf-drop-modal--journey .bkf-drop-tabs,
+.bkf-drop-modal--journey .bkf-drop-hero { border-color:#d67c9b; background:#230e1b; }
+.bkf-drop-modal--journey .bkf-drop-tabs button[aria-pressed="true"],
+.bkf-drop-modal--journey .bkf-drop-cta,
+.bkf-drop-modal--journey .bkf-drop-includes h3 span { background:linear-gradient(120deg,#ffd1e1,#ed8bad); color:#240e1a; }
+.bkf-drop-modal--journey .bkf-drop-hero[data-bkf-photo="realistic"] { aspect-ratio:4/5; }
