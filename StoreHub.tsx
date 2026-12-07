@@ -13,7 +13,7 @@ import {
   practiceAsset, storeCoverImage, storeImage, storePrice, type StoreCategory, type StoreFilter, type StoreProduct,
 } from './storeCatalog';
 import StoreCart, { useStoreCart } from './StoreCart.tsx';
-import { formatStoreAmount } from './storeCart';
+import { cleanCart, formatStoreAmount } from './storeCart';
 import './store.css';
 import './bkf-drop.css';
 
@@ -345,6 +345,7 @@ export default function StoreHub({ initialCategory, onOpenLocker, onOpenGauntlet
   useEffect(() => { if (owned.size) removeOwned([...owned]); }, [owned, removeOwned]);
   const openCart = () => setCartOpen(true);
   function cartAction(id: string, productName?: string) {
+    if (cleanCart([id]).length === 0) return null;
     if (owned.has(id)) return <span className="bk-store-card-owned">Owned</span>;
     const inCart = cart.ids.includes(id);
     const label = inCart ? 'View cart' : 'Add to cart';

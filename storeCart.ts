@@ -13,7 +13,7 @@ export const OUTFIT_PRICES = Object.fromEntries(STORE_PRODUCTS.filter(p => Objec
 export type StoreGearCartAction = (id: string, productName?: string) => ReactNode;
 
 const cartCatalog = new Map([
-  ...STORE_PRODUCTS.map(product => ({ id: product.id, name: product.name, image: storeCoverImage(product.id) })),
+  ...STORE_PRODUCTS.filter(product => !product.posterOnly).map(product => ({ id: product.id, name: product.name, image: storeCoverImage(product.id) })),
   ...STORE_GEAR_CART_PRODUCTS,
 ].map(product => [product.id, product]));
 

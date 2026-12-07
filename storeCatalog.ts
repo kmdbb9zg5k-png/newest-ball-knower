@@ -79,6 +79,7 @@ export const STORE_PRODUCTS: readonly StoreProduct[] = [
   ...FEATURED_PACKS,
   {
     id: 'bkf-journey', name: 'BKF Journey',
+    posterOnly: true,
     summary: 'Pink varsity jacket, cargos, high-tops & helmet',
     description: 'BKF Journey takes the stadium tunnel in a satin pink varsity jacket, hot-pink cargo joggers, blush high-tops and a matching football helmet. Explore the outfit-pack poster and full-body tunnel portrait.',
     priceCents: 0, categories: ['characters'],
