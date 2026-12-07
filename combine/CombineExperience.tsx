@@ -119,10 +119,10 @@ export default function CombineExperience({ players, context, onClose, onResult 
   const green=phase==='running'&&view.clock<.8;
   const status = phase === 'set' ? 'SET' : green ? 'GO' : '';
   const scores=accuracy(view);
-  const ranking=positionRanking(players,player,view.clock);
   const speed=speedPercent(view);
   const ended = phase === 'finished' || phase === 'false-start';
   const terminal = ended && showResults;
+  const ranking = terminal && phase === 'finished' ? positionRanking(players, player, view.clock) : null;
   return <main ref={gameRoot} tabIndex={-1} className="combine-game" data-control-size={controls.size} data-control-height={controls.height} data-phase={phase} aria-label="Ball Knower Combine" onKeyDown={e => {
     const code=e.code;
     if(!paused&&!picker&&!ghostOpen&&!terminal&&ready&&!error&&['KeyA','ArrowLeft','KeyL','ArrowRight','Space'].includes(code)&&!(e.target instanceof HTMLButtonElement&&code==='Space')) {
@@ -194,7 +194,7 @@ export default function CombineExperience({ players, context, onClose, onResult 
         <div className="combine-section-label"><span>SPLIT TIMES</span><span>START → FINISH</span></div>
         <div className="combine-result-splits">{[10, 20, 40].map((n, i) => <div key={n}><span>{n} <small>YD</small></span><b>{time(view.splits[i])}<small>s</small></b></div>)}</div>
         <div className="combine-skill-scores"><span>CLEAN STEPS <b>{scores.flow}<small>%</small></b></span><span>TOP SPEED <b>{scores.topSpeed.toFixed(1)}<small>mph</small></b></span></div>
-        <div className="combine-finish-rank"><span>{player.position} BENCHMARK <small>Simulated peers</small></span><strong>{ranking.rank}<small> / {ranking.total}</small></strong></div>
+        {ranking && <div className="combine-finish-rank"><span>{player.position} BENCHMARK <small>Simulated peers</small></span><strong>{ranking.rank}<small> / {ranking.total}</small></strong></div>}
       </>}
       <div className="combine-attempts">{runs.map((r, i) => <span key={i}>ATTEMPT {String(i + 1).padStart(2, '0')} <b>{r == null ? 'FS' : `${time(r)}s`}</b></span>)}</div>
       {runSplits.length > 1 && runSplits[0] && runSplits[1] && <div className="combine-comparison" aria-label="Attempt split comparison">{[10,20,40].map((yard,i) => { const delta = Number((runSplits[1]![i]-runSplits[0]![i]).toFixed(2)); return <span key={yard}>{yard} YD <b data-faster={delta<0}>{delta>0?'+':''}{delta.toFixed(2)}s</b></span>; })}<small>Attempt 2 compared with attempt 1</small></div>}

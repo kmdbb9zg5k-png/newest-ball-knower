@@ -57,14 +57,15 @@ try{
       await page.getByRole('button',{name:'Full body',exact:true}).click();
     }
     await tab('Tattoos');
+    const beforeTattoo=await rendered();
     await page.getByRole('button',{name:'Full Sleeve',exact:true}).click();await page.getByRole('button',{name:'Both Arms',exact:true}).click();
     await preview.screenshot({path:`artifacts/athlete-creator/ink-${width}.png`});
     const ink=await rendered();
-    assert(!bald.equals(ink),'Tattoo choices visibly change the rendered athlete');
+    assert(!beforeTattoo.equals(ink),'Tattoo choices visibly change the rendered athlete');
     await page.getByRole('button',{name:'None',exact:true}).click();
     const clean=await rendered();
     await preview.locator('canvas').screenshot({path:`artifacts/athlete-creator/clean-skin-${width}.png`});
-    assert(bald.equals(clean),'Removing tattoos restores clean arm skin');
+    assert(beforeTattoo.equals(clean),'Removing tattoos restores clean arm skin');
     await tab('Build');
     const before=await preview.boundingBox();
     await page.getByLabel('ARMS',{exact:true}).press('End');
