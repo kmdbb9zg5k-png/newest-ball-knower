@@ -57,7 +57,7 @@ export default function StoreLandingShowcase({onNavigate,onProduct,onCatalog,onR
  <div className="bk-cinema-main">
   <section className="bk-cinema-hero" aria-labelledby="bk-cinema-hero-title">
    <div className="bk-cinema-hero-stage">
-    <img className="bk-cinema-hero-photo" src="/store/bkf-tunnel-lineup-v2.webp" alt="" width={1536} height={1024} fetchPriority="high"/>
+    <img className="bk-cinema-hero-photo" src="/store/bkf-tunnel-lineup-v3.webp" alt="" width={1536} height={1024} fetchPriority="high"/>
     <div className="bk-cinema-hero-copy">
      <small>B A L L &nbsp; K N O W E R</small>
      <h2 id="bk-cinema-hero-title"><em>BK</em> STORE</h2>
