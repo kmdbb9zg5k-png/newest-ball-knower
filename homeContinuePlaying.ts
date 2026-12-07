@@ -1,5 +1,5 @@
 import { ATHLETE_POSITIONS } from './athleteBuild';
-import { CAMPAIGN, getLegendsCheckpoint } from './bkLegends';
+import { CAMPAIGN, getLegendsCheckpoint } from './bkLegends.ts';
 import {
   activeCareerStorageOwner, CAREER_STORAGE_OWNER_KEY, readCareerRecency, legendsSaveKey,
   OWNER_CAREER_SAVE_KEY, AGENT_CAREER_SAVE_KEY, LEGACY_AGENT_CAREER_KEYS,
