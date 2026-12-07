@@ -28,7 +28,6 @@ const heroRoster = [
  {id:'bkf-street-boss', name:'Street Boss'},
  {id:'bkf-youngboy', name:'BKF YoungBoy'},
  {id:'bk-femme', name:'BKF Nicki'},
- {id:'bfk-dee', name:'BKF Dee'},
 ] as const;
 const extras=['chrome-grip','ink-pack','blackout','profile-pack','founders-pack','end-zone-backflip'];
 const nav=[

@@ -78,15 +78,6 @@ export const STORE_PRODUCTS: readonly StoreProduct[] = [
   BLACKOUT_KIT,
   ...FEATURED_PACKS,
   {
-    id: 'bfk-dee', name: 'BKF Dee',
-    summary: 'Black leather, burgundy top & matching high-tops',
-    description: 'BKF Dee pairs a black leather jacket with a burgundy crop top, loose leather cargo pants and burgundy, black and white sneakers. Explore the full poster and full-body A-pose photo. Wearable items, purchasing and gifting are not available yet.',
-    priceCents: 0, categories: ['characters'],
-    includes: ['Black leather jacket', 'Burgundy crop top', 'Black leather cargo pants', 'Burgundy, black and white sneakers', 'BK necklace', 'Earrings'],
-    use: 'BKF Dee outfit pack · Photo collection',
-    showcase: { look: '/store/bfk-dee-apose-v2.webp', collection: 'BKF Dee · Burgundy & Chrome Collection', theme: 'dee', pose: 'A-pose' },
-  },
-  {
     id: 'bk-femme', name: 'BKF Nicki', proposedCoins: 1500,
     fitPracticeRig: true,
     summary: 'Leather jacket, crop top, cargos & silver accessories',
@@ -265,8 +256,6 @@ export function practiceAsset(product: StoreProduct) {
 
 export const storeImage = (id: string) => id === 'bkf-street-boss'
   ? '/store/bkf-street-boss-cover.webp'
-  : id === 'bfk-dee'
-  ? '/store/bkf-dee-cover-v2.webp'
   : id === 'bk-femme'
   ? '/store/bkf-nicki-cover-v3.webp'
   : id === 'bkf-phantom'
