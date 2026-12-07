@@ -1,4 +1,4 @@
-import {useEffect,useSyncExternalStore} from 'react';
+import {useEffect,useRef,useSyncExternalStore} from 'react';
 
 export type AnalyticsChoice = 'allow' | 'deny' | 'unset';
 const KEY = 'bk_analytics_choice_v1';
@@ -32,21 +32,34 @@ function choose(next: 'allow'|'deny') {
 }
 export function openPrivacySettings(){window.dispatchEvent(new Event(OPEN));}
 
-import {useState} from 'react';
 export function AnalyticsPreferences(){
-  const current=useAnalyticsChoice();
-  const [open,setOpen]=useState(false);
-  useEffect(()=>{const show=()=>setOpen(true);window.addEventListener(OPEN,show);return()=>window.removeEventListener(OPEN,show)},[]);
-  if(!open && current!=='unset')return null;
-  return <section aria-label="Optional analytics preferences" className="fixed bottom-0 left-0 right-0 z-[10000] bg-[#10151c] text-white border-t border-zinc-500 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
-    <div className="mx-auto max-w-3xl space-y-3">
-      <h2 className="text-lg font-bold">Privacy preferences</h2>
+  const current = useAnalyticsChoice();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const show = () => {
+      if (dialog.current && !dialog.current.open) dialog.current.showModal();
+    };
+    window.addEventListener(OPEN, show);
+    return () => window.removeEventListener(OPEN, show);
+  }, []);
+
+  function savePreference(next: 'allow' | 'deny') {
+    choose(next);
+    dialog.current?.close();
+  }
+
+  return <dialog ref={dialog} aria-labelledby="analytics-preferences-title"
+    className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg overflow-auto rounded-xl border border-zinc-500 bg-[#10151c] p-4 text-white backdrop:bg-black/60">
+    <div className="space-y-3">
+      <h2 id="analytics-preferences-title" className="text-lg font-bold">Privacy preferences</h2>
       <p className="text-sm text-zinc-200">Optional usage and approximate location analytics help improve Ball Knower. You can decline and still play. Necessary storage for sign-in, game progress and preferences remains available.</p>
       <a className="underline text-yellow-200" href="/privacy.html" target="_blank" rel="noopener noreferrer">Privacy policy</a> <span aria-hidden="true">·</span> <a className="underline text-yellow-200" href="/cookies.html" target="_blank" rel="noopener noreferrer">Cookies and device storage</a>
       <div className="flex flex-wrap gap-3">
-        <button type="button" className="min-h-11 rounded border border-zinc-300 px-4 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white" onClick={()=>{choose('deny');setOpen(false)}}>Decline optional analytics</button>
-        <button type="button" className="min-h-11 rounded border border-zinc-300 px-4 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white" onClick={()=>{choose('allow');setOpen(false)}}>Allow optional analytics</button>
+        <button type="button" className="min-h-11 rounded border border-zinc-300 px-4 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white" onClick={()=>savePreference('deny')}>Decline optional analytics</button>
+        <button type="button" className="min-h-11 rounded border border-zinc-300 px-4 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white" onClick={()=>savePreference('allow')}>Allow optional analytics</button>
+        <button type="button" className="min-h-11 rounded border border-zinc-300 px-4 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white" onClick={()=>dialog.current?.close()}>Close</button>
       </div>
+      <p className="text-sm" role="status">Optional analytics: {current === 'allow' ? 'on' : 'off'}</p>
     </div>
-  </section>
+  </dialog>;
 }
