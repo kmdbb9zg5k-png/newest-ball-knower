@@ -1,4 +1,10 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "codex/ios-haptics-release-qa": false,
+      "compliance/privacy-controls-and-audit-20261130": false
+    }
+  },
   "rewrites": [
     {
       "source": "/api/simulated-player-art",
