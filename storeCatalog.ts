@@ -81,11 +81,11 @@ export const STORE_PRODUCTS: readonly StoreProduct[] = [
     id: 'bkf-journey', name: 'BKF Journey',
     posterOnly: true,
     summary: 'Pink varsity jacket, cargos, high-tops & helmet',
-    description: 'BKF Journey takes the stadium tunnel in a satin pink varsity jacket, hot-pink cargo joggers, blush high-tops and a matching football helmet. Explore the outfit-pack poster and full-body tunnel portrait.',
+    description: 'BKF Journey takes the stadium tunnel in a satin pink varsity jacket, hot-pink cargo joggers, blush high-tops and a matching football helmet. Explore the outfit-pack poster and full-body studio portrait.',
     priceCents: 0, categories: ['characters'],
     includes: ['Pink varsity jacket', 'Cargo joggers', 'Pink high-tops', 'Pink helmet'],
     use: 'BKF Journey outfit pack · Photo collection',
-    showcase: { look: '/store/bkf-journey-look.webp', collection: 'Pink Tunnel Collection', theme: 'journey' },
+    showcase: { look: '/store/bkf-journey-studio.webp', collection: 'Pink Tunnel Collection', theme: 'journey' },
   },
   {
     id: 'bk-femme', name: 'BKF Nicki', proposedCoins: 1500,
