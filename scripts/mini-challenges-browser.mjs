@@ -55,7 +55,16 @@ try{
     throw error;
    }
    await gameFrame.evaluate(()=>{let last=-1;function step(){if(document.querySelector('.combine-game')?.dataset.phase!=='running')return;const t=parseFloat(document.querySelector('.combine-timer').textContent);if(t-last>=.24){document.querySelector('.combine-stride[data-next="true"]')?.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,pointerId:77}));last=t;}requestAnimationFrame(step);}requestAnimationFrame(step);});
-   await page.getByRole('button',{name:'Retry saving result'}).waitFor({timeout:45000});assert(calls.find(c=>c.action==='submit').args.stats.time>3,'Real game reports completed time');
+   try {
+    await page.getByRole('button',{name:'Retry saving result'}).waitFor({timeout:45000});
+   } catch (error) {
+    console.error('Embedded dash did not reach save retry', {
+     dash: await readDashStart().catch(() => null),
+     actions: calls.map(call => call.action),
+    });
+    throw error;
+   }
+   assert(calls.find(c=>c.action==='submit').args.stats.time>3,'Real game reports completed time');
    const cancelledExit=page.waitForEvent('dialog');const exitClick=page.getByRole('button',{name:'Leave mini game challenge'}).click();const discardWarning=await cancelledExit;assert.match(discardWarning.message(),/storage is unavailable/);await discardWarning.dismiss();await exitClick;assert(await page.getByRole('button',{name:'Retry saving result'}).isVisible(),'Cancelled exit preserves the unsaved result');
    assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),resultKey),null,'A failed storage write never claims result recovery');
    await page.evaluate(()=>window.__restoreMiniResultStorage());failSubmit=true;await page.getByRole('button',{name:'Retry saving result'}).click();await page.getByText('Your result is retained on this device. Reopen this challenge to retry without playing again.',{exact:true}).waitFor();await page.getByRole('button',{name:'Retry saving result'}).waitFor();
