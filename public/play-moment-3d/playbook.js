@@ -64,6 +64,13 @@ export const PASSES=Object.freeze([
  pass('i-cross','DEEP CROSS','iform',cross),
  pass('i-out','TE OUT','iform',boot),
  Object.freeze({...pass('fake-fg-pass','FAKE FIELD GOAL PASS','special-teams',[[[0,0],[-2,3],[-4,17]],[[0,0],[0,3],[9,12]],[[0,0],[2,3],[4,17]],[[0,0],[0,3],[-9,12]],[[0,0],[-5,1],[-8,6]]]),fake:'pass'}),
+ // The wideout clears inside. The back sells the flat, then turns upfield.
+ // Append to keep the play indices in existing saves and replays stable.
+ pass('hb-wheel','HB WHEEL','shotgun',[
+  [[0,0],[0,4],[10,11],[18,16]],[[0,0],[3,4],[16,6]],
+  [[0,0],[0,30]],[[0,0],[0,6],[9,11]],
+  [[0,0],[-5,1],[-8,4],[-9,8],[-9,34]],
+ ]),
 ]);
 export const FIELD_GOAL_PLAY=Object.freeze({id:'field-goal',name:'FIELD GOAL',formation:'special-teams',routes:[[[0,0],[0,25]]]});
 export function matchingPlays(formation='all',filter='all'){

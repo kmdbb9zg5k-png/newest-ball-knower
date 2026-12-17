@@ -1,0 +1,98 @@
+// The camera can move around a play. The line of scrimmage remains the input
+// reference so a held stick cannot steer the carrier when the lens moves.
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const mix=(a,b,t)=>a+(b-a)*t;
+const ease=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
+
+export function installFieldView(button,enabled,reduceMotion){
+ if(!enabled)return {active:false};
+ const key='bk-offense-camera-v1';
+ let active=!reduceMotion;
+ try{
+  const saved=localStorage.getItem(key);
+  if(saved==='field'||saved==='classic')active=saved==='field';
+ }catch{/* Private storage may be disabled. */}
+ function update(){
+  button.hidden=false;
+  button.textContent=active?'CAMERA · FIELD LEVEL':'CAMERA · CLASSIC';
+  button.setAttribute('aria-pressed',String(active));
+  button.setAttribute('aria-label','Field-level offense camera. Current view is '+(active?'field level':'classic')+'. Tap to switch.');
+  document.body.classList.toggle('field-view',active);
+ }
+ button.onclick=()=>{
+  active=!active;update();
+  try{localStorage.setItem(key,active?'field':'classic')}catch{/* Keep this session's choice. */}
+ };
+ update();
+ return {get active(){return active}};
+}
+
+// Raise the sightline when a nearby player would fill the lens. Use the
+// projected segment, not a distance from the ball, so open lanes stay low.
+function clearSight(eye,aim,actors,ignore){
+ const dx=aim[0]-eye[0],dz=aim[2]-eye[2],d2=dx*dx+dz*dz;
+ let obstruction=0;
+ for(const p of actors){
+  if(p===ignore||p.fallen)continue;
+  const x=p.x-eye[0],z=p.z-eye[2],t=(x*dx+z*dz)/d2;
+  if(t<-.15||t>.87)continue;
+  const gap=Math.hypot(x-dx*t,z-dz*t);
+  obstruction=Math.max(obstruction,ease((1.05-gap)/.78)*ease((.87-t)/.25));
+ }
+ eye[1]+=obstruction*1.56;
+}
+
+export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,exchange,flight,finish,fall=0}){
+ const qb=actors[snapReceiver],rb=actors[6];
+ if(phase==='pre'||phase==='snap'){
+  // Keep the weak shoulder open to see the snap and the first step.
+  const side=rb.x>qb.x?1:-1;
+  return {eye:[qb.x+side*2.52,2.02,qb.z-2.64],
+   target:[qb.x+side*.90,1.17,qb.z+.44],fov:49};
+ }
+ if(phase==='pass'){
+  // Open up as the QB drops so the pressure and receiver markers stay legible.
+  return {eye:[qb.x-1.38,3.1,qb.z-4.35],target:[qb.x-.24,1,qb.z+1.34],fov:58};
+ }
+ if(phase==='flight'&&flight){
+  // Lead the arc slightly to compensate for the follow spring's travel time.
+  const t=clamp(flight.t,0,1),lead=t+Math.min(1-t,.072/Math.max(.4,flight.duration||1));
+  const x=mix(flight.from[0],flight.to[0],lead),z=mix(flight.from[2],flight.to[2],lead);
+  const rise=Math.sin(t*Math.PI)*(flight.arc||0);
+  if(flight.wheel){
+   // Follow the throw into an angle from outside the receiver's route.
+   const receiver=actors[flight.target],side=flight.to[0]<0?-1:1;
+   const turn=ease((lead-.04)/.61),track=ease((lead-.52)/.46);
+   const tx=mix(x,receiver.x,track),tz=mix(z,receiver.z+.60,track);
+   const target=[tx,1.29+rise*(.74-.52*track),tz];
+   const eye=[tx+mix(-.88,side*(4.08+rise*.5),turn),3.0-1.18*turn+rise*(.54-.34*track),tz-4.65+turn*3.72];
+   clearSight(eye,target,actors,receiver);
+   return {eye,target,fov:58+rise*2-7*track};
+  }
+  return {eye:[x-.88,3.0+rise*.65,z-4.5],target:[x,1.19+rise*.88,z+.5],fov:57};
+ }
+ if(phase==='handoff'&&exchange){
+  const t=ease((rb.actionT-.16)/.78),ball=exchange.ball;
+  // Start with both hands on the QB. Follow the actual airborne pitch,
+  // not the back's starting spot or a cut to his destination.
+  const x=mix(qb.x,ball[0],t),z=mix(qb.z,ball[2],t);
+  const eye=[x-2.15,2.16,z-3.51],target=[x-.25,1.10,z+.2];
+  clearSight(eye,target,actors,carrier);
+  return {eye,target,fov:53};
+ }
+ const p=carrier||qb;
+ if(finish){
+  // After the score the live controls are released. Dolly around the scorer
+  // from the field side and lower to the landing, without crossing the rail.
+  const side=finish.side,angle=finish.wheel?1.35+.71*ease(finish.time/1.48):1.89*ease((finish.time+.24)/1.58);
+  const x=p.x+Math.sin(finish.heading)*fall*.12,z=p.z+Math.cos(finish.heading)*fall*.12;
+  const distance=4.08-.57*fall;
+  return {eye:[x+side*Math.sin(angle)*distance,1.87-fall*.88,z-Math.cos(angle)*distance],
+   target:[x,1.12-.64*fall,z+.10],fov:47};
+ }
+ const lead=phase==='run'?.066:0,x=p.x+clamp((p.vx||0)*lead,-.7,.7),z=p.z+clamp((p.vz||0)*lead,-.7,.7);
+ const pursuit=clamp((p.vx||0)*.17,-1.12,1.12);
+ const eye=[x-.74-pursuit,2.37-.80*fall,z-3.94],target=[x,1.05-.60*fall,z+.24];
+ if(phase==='run'||phase==='dead')clearSight(eye,target,actors,p);
+ return {eye,target,fov:phase==='dead'?49:52};
+}

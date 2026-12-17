@@ -599,6 +599,24 @@ export class MeshyAthletes{
   }else if(p.contactRole==='tackler'&&p.contactTarget){
    const center=this.actorPoint(p,p.contactTarget);
    for(const side of ['Left','Right']){const sign=side==='Left'?1:-1;this.reachArm(locals,side,[center[0]+sign*.24,center[1],center[2]+.12]);}
+  }else if(p.highPoint?.reach>0){
+   // Meet the lob above the inside shoulder and pull it to the chest.
+   const {side,reach}=p.highPoint;
+   const chest=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:Spine2']));
+   const center=[chest[0]+side*.18*reach,chest[1]+.05+.63*reach,chest[2]+.31-.16*reach];
+   for(const arm of ['Left','Right']){
+    this.reachArm(locals,arm,[center[0]+(arm==='Left'?.091:-.091),center[1],center[2]]);
+   }
+  }else if(p.scoreDive){
+   // Reach the ball with both hands, then pull it against the chest before landing.
+   const t=p.actionT,reach=p.scoreRecovering?0:smooth(t/.45)*(1-smooth((t-.56)/.29));
+   const ribs=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:Spine2']));
+   const hips=pointFromMatrix(this.worldPose(locals,this.joints[0]));
+   const center=ribs.map((n,i)=>n*.65+hips[i]*.35);
+   for(const side of ['Left','Right']){
+    const sign=side==='Left'?1:-1;
+    this.reachArm(locals,side,[center[0]+sign*.10,center[1]+.07+reach*.21,center[2]+.09+reach*.87],true);
+   }
   }else if(p.fallen&&p.contactRole==='carrier'){
    // Keep the ball tucked against the ribs during the hit and landing.
    const right=(p.index+p.team)%2===1;
@@ -636,6 +654,11 @@ export class MeshyAthletes{
    this.rotate(locals,'mixamorig:LeftForeArm',1,0,0,-profile.elbows);
    this.rotate(locals,'mixamorig:RightForeArm',1,0,0,-profile.elbows);
    if(p.role==='OL'||p.role==='DL'){
+    // Load the line over the front foot. The center has a separate snap pose.
+    if(p.index!==2){
+     this.rotate(locals,'mixamorig:Spine',1,0,0,.27);
+     this.rotate(locals,'mixamorig:Head',1,0,0,-.17);
+    }
     this.rotate(locals,'mixamorig:LeftArm',0,0,1,-.10);
     this.rotate(locals,'mixamorig:RightArm',0,0,1,.10);
    }
@@ -765,6 +788,12 @@ export class MeshyAthletes{
    this.rotate(locals,'mixamorig:Spine',1,0,0,.28);
    this.readyArms(locals,{...p,engaged:true});
   }
+  if(p.highPoint){
+   const {turn,side}=p.highPoint;
+   this.rotate(locals,'mixamorig:Spine2',0,1,0,side*turn*.61);
+   this.rotate(locals,'mixamorig:Head',0,1,0,side*turn*.91);
+   this.rotate(locals,'mixamorig:Head',1,0,0,-.37*turn);
+  }
   if(p.catchT>0){
    const catchPulse=Math.sin(clamp(1-p.catchT/.45,0,1)*Math.PI),style=p.catchStyle||'rac';
    if(style==='aggressive'){
@@ -834,6 +863,10 @@ export class MeshyAthletes{
   const cached=this.frameModels.get(p.index);if(cached?.actor===p)return cached.model;
   const builds={OL:[1.14,1.025,1.09],DL:[1.12,1.035,1.10],QB:[.98,1.02,.98],RB:[1.04,.985,1.02],WR:[.94,1.015,.94],TE:[1.07,1.045,1.05],LB:[1.075,1.025,1.06],DB:[.93,1,.94]},build=builds[p.role]||[1,1,1],variation=1+((p.index%5)-2)*.006;
   let lift=0,pitch=0,roll=0,yaw=0;if(p.action==='hurdle')lift=Math.sin((p.actionT||0)*Math.PI)*.68;if(p.action==='truck')pitch=.29*Math.sin((p.actionT||0)*Math.PI);if(p.action==='juke')roll=-(p.actionSide||0)*.22*Math.sin((p.actionT||0)*Math.PI);if(p.action==='spin')yaw=(p.actionSide||1)*(p.actionT||0)*Math.PI*2;
+  if(p.scoreDive&&!p.scoreRecovering){
+   const air=clamp((p.actionT-.13)/.69,0,1);
+   lift=.29*4*air*(1-air);
+  }
   if(p.action==='break-tackle')roll+=(p.actionSide||1)*.18*Math.sin((p.actionT||0)*Math.PI);if(p.action==='miss')pitch+=.34*Math.sin((p.actionT||0)*Math.PI);if(p.engaged)pitch+=.11;if(p.reactionT>0)roll+=(p.reactionSide||1)*.12*Math.sin(clamp(p.reactionT,0,1)*Math.PI);
   const body=contactBodyPose(p),articulated=p.fallen&&p.contactRole,fall=articulated?0:body.pitch,fallRoll=articulated?0:body.roll;
   const heading=contactFacing(p);
@@ -895,7 +928,7 @@ export class MeshyAthletes{
   const phase=arguments[1]||this.phase||'run';if(!this.ready||!p)return null;const hands=this.handTransforms.get(p.index);if(!hands)return null;
   const model=this.modelFor(p),worldPoint=(matrix,offset=[0,0,0])=>pointFromMatrix(mul(model,matrix),offset),between=(a,b,t)=>a.map((value,index)=>value+(b[index]-value)*t),normal=(a,b)=>{const v=b.map((value,index)=>value-a[index]),length=Math.hypot(...v)||1;return v.map(value=>value/length)};
   const left=hands.left&&worldPoint(hands.left),right=hands.right&&worldPoint(hands.right),chest=hands.chest&&worldPoint(hands.chest,[0,.055,-.015]);
-  if(p.role==='QB'&&['pre','pass','handoff'].includes(phase)&&left&&right){const grip=between(left,right,.5),center=chest?between(grip,chest,.18):grip,axis=normal(left,right),a=center.map((value,index)=>value-axis[index]*.155),b=center.map((value,index)=>value+axis[index]*.175);return{center,a,b,hand:'both'}}
+  if((p.highPoint?.reach>0||p.role==='QB'&&['pre','pass','handoff'].includes(phase))&&left&&right){const grip=between(left,right,.5),center=chest?between(grip,chest,.18):grip,axis=normal(left,right),a=center.map((value,index)=>value-axis[index]*.155),b=center.map((value,index)=>value+axis[index]*.175);return{center,a,b,hand:'both'}}
   const carryRight=(p.index+p.team)%2===1,handMatrix=(carryRight?hands.right:hands.left)||(carryRight?hands.left:hands.right),forearmMatrix=(carryRight?hands.rightForearm:hands.leftForearm)||(carryRight?hands.leftForearm:hands.rightForearm);if(!handMatrix)return null;
   const hand=worldPoint(handMatrix),elbow=forearmMatrix?worldPoint(forearmMatrix):null,axis=elbow?normal(elbow,hand):normal(worldPoint(handMatrix,[0,0,-.2]),worldPoint(handMatrix,[0,0,.2]));
   // The palm covers the front tip; the belly rests outside the forearm.

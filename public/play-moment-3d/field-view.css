@@ -1,0 +1,31 @@
+/* Field-level offense. Leave the playbook, play art, defense and kicks alone. */
+body.field-view:not(.playing-unit) #hud[data-playbook="false"] .scorebug {
+ width:clamp(224px,32vw,328px);
+ min-width:0;
+ grid-template-columns:1fr minmax(74px,1.12fr) 1fr;
+ grid-template-rows:32px 16px;
+ background:linear-gradient(180deg,#060f1be8,#050b12c2);
+ border:1px solid #f0f7ff30;
+ border-radius:6px;
+ font-variant-numeric:tabular-nums;
+ box-shadow:0 3px 14px #0004;
+}
+.field-view:not(.playing-unit) #hud[data-playbook="false"] .scorebug .club {padding:0 4px;gap:7px;min-width:0}
+.field-view:not(.playing-unit) #hud[data-playbook="false"] .scorebug .crest {font-size:13px;letter-spacing:.02em;font-style:normal}
+.field-view:not(.playing-unit) #hud[data-playbook="false"] .scorebug .club b {display:none}
+.field-view:not(.playing-unit) #hud[data-playbook="false"] .scorebug .club strong {font-size:19px}
+.field-view:not(.playing-unit) #hud[data-playbook="false"] .scorebug .game-state {padding:0 3px;gap:1px;flex-direction:column;min-width:0}
+.field-view:not(.playing-unit) #hud[data-playbook="false"] .scorebug .game-state b {font-size:16px}
+.field-view:not(.playing-unit) #hud[data-playbook="false"] .scorebug .game-state span {font-size:7px;line-height:1.1;letter-spacing:.05em;background:none;padding:0;border:none;white-space:nowrap}
+.field-view:not(.playing-unit) #hud[data-playbook="false"] .scorebug #down {font-size:9px;letter-spacing:.09em;background:#02081080}
+.field-view:not(.playing-unit) #hud[data-playbook="false"] #message {top:calc(max(10px,env(safe-area-inset-top)) + 54px);font-size:10px;padding:4px 9px}
+.field-view:not(.playing-unit) #stick:not(:active) {background-color:#08121c50}
+.field-view:not(.playing-unit) #moves #skillPad button:not(:active) {background-color:#081724aa}
+.field-view:not(.playing-unit) #hud.scoring-run .scorebug #down {background:#f1cc70;color:#091423;font-weight:900}
+#nextAfterScore {
+ position:absolute;right:max(20px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));
+ z-index:4;min-height:46px;padding:0 15px;border:1px solid #ffda8c6b;border-radius:8px;
+ color:#ffe19e;background:#091522e6;font-size:11px;font-weight:800;letter-spacing:.07em;
+ pointer-events:auto;touch-action:manipulation;
+}
+#nextAfterScore span {font-size:18px;vertical-align:middle;margin-left:6px}

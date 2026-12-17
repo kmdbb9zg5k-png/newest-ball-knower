@@ -32,6 +32,7 @@ export function HomeMiniGamesFeature({onOpenFootball=()=>location.assign('/?foot
       history.replaceState(history.state, '', url.pathname + url.search + url.hash);
     }
   }, []);
+  const gameUrl = `/play-moment-3d-preview.html?mode=${gameMode}&difficulty=${level}&team=${matchup.home.abbr}&opponent=${matchup.away.abbr}`;
   const chooseMode = (id: 'two-minute' | 'five-minute') => {
     setGameMode(id); setPicking('home'); setScreen('difficulty');
     try { localStorage.setItem('bk-mini-mode-v1', id); } catch {}
@@ -92,7 +93,12 @@ export function HomeMiniGamesFeature({onOpenFootball=()=>location.assign('/?foot
           <p className="bk-mini-ratings-note">Base Solo rosters · Special teams: kicker + punter average</p>
           <div className="bk-mini-review-game">{gameName.toUpperCase()} <span>•</span> {difficulty.name.toUpperCase()}</div>
           <p className="bk-mini-review-rules">{gameMode === 'five-minute' ? 'Five-minute clock. Three timeouts each. Equal-possession overtime.' : 'Own 25. Down four. Two minutes. Three timeouts. Overtime if tied.'}</p>
-          <a className="bk-mini-confirm-team bk-mini-launch" href={`/play-moment-3d-preview.html?mode=${gameMode}&difficulty=${level}&team=${matchup.home.abbr}&opponent=${matchup.away.abbr}`}>Start Game <span aria-hidden="true">→</span></a>
+          <a className="bk-mini-confirm-team bk-mini-launch" href={gameUrl}>Start Game <span aria-hidden="true">→</span></a>
+          {gameMode === 'two-minute' && (
+            <a className="bk-mini-last-snap" href={`${gameUrl}&scenario=last-snap`}>
+              <strong>4th &amp; Goal</strong><span>23–28 · 0:04 left</span>
+            </a>
+          )}
           <div className="bk-mini-review-edits"><button type="button" onClick={() => setPicking('home')}>Change my team</button><button type="button" onClick={() => setPicking('away')}>Change opponent</button></div>
           <p className="bk-mini-tip">{gameMode === 'five-minute' ? 'Play in landscape. Kick off, return kicks, and play or simulate defense.' : 'Play in landscape. The clock starts at your first snap. Use timeouts, spikes, and the sidelines.'}</p>
         </section> : null}
