@@ -15,7 +15,11 @@ export function fieldSamples(kind,rate){
  const noise=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2147483648-1);
  const crowd=kind==='touchdown',voice=tones[kind]||tones.snap;
  const [seconds,hz,body,click,brush]=voice;
- const samples=new Float32Array(Math.ceil((crowd?2.65:seconds)*rate));
+ // Print the stands into each cached one-shot. Build from the snap to a
+ // louder intake on the throw, then leave room for the touchdown or tackle.
+ const tail=kind==='snap' ? 2.45 : kind==='throw' ? 1.22 : kind==='hit' ? .88 : 0;
+ const level=kind==='snap' ? .015 : kind==='throw' ? .028 : .022;
+ const samples=new Float32Array(Math.ceil((crowd?2.65:tail||seconds)*rate));
  let bass=0,mid=0,air=0,phase=0;
  const cutoff=h=>1-Math.exp(-tau*h/rate);
  const low=cutoff(240),band=cutoff(crowd?1160:1650),high=cutoff(crowd?3150:4900);
@@ -26,13 +30,19 @@ export function fieldSamples(kind,rate){
    const swell=Math.min(1,t/.21)*(1-Math.max(0,(t-1.03)/1.62))**2;
    const roar=1+.12*Math.sin(t*8)+.06*Math.sin(t*23);
    samples[i]=swell*roar*(bass*.23+(mid-bass)*.18+(air-mid)*.043);
-  }else{
+  }else if(t<seconds){
    const u=t/seconds,decay=(1-u)**2;
    phase+=tau*hz*(.68+.76*(1-u)**6)/rate;
    const thump=(Math.sin(phase)+.4*bass)*body*Math.min(1,t/.006)*decay;
    const crack=click*(n+.45*air)*(1-u)**18;
    const texture=brush*(mid+.3*air)*4*u*decay;
    samples[i]=thump+crack+texture;
+  }
+  if(tail){
+   const u=t/tail;
+   const swell=Math.min(1,t/.24)*Math.min(1,(1-u)*2.6);
+   const seats=1+.17*Math.sin(7*t)+.08*Math.sin(17*t);
+   samples[i]+=level*swell*seats*(bass*.72+mid*.36);
   }
  }
  return samples;

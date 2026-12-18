@@ -137,6 +137,51 @@ function paintField(ctx, width, height, px, py) {
  ctx.restore();
 }
 
+// The closest sections jump first. Use absolute play time so replay, pause
+// and slow motion reproduce the same wave without updating hidden spectators.
+export function spectatorLift(seconds){
+ if(seconds<=0||seconds>=.92)return 0;
+ const first=seconds<.46,u=first?seconds/.46:(seconds-.46)/.46;
+ return (first ? .18 : .105)*4*u*(1-u);
+}
+
+// All motion is measured from a fixed mark, never from the previous frame.
+// The sideline retreats from an approaching runner and steps forward to cheer.
+export function benchStep(x,z,ballX,ballZ,running,scoreTime,delay){
+ if(scoreTime!=null){
+  const u=Math.min(1,Math.max(0,(scoreTime-delay)/.49));
+  return -.43*u*u*(3-2*u);
+ }
+ if(!running)return 0;
+ const near=Math.max(0,1-Math.abs(x-ballX)/10)*Math.max(0,1-Math.abs(z-ballZ)/9);
+ return .81*near*near;
+}
+
+// Low end-line TV cameras use the same two instanced shapes as the rails.
+// Rotate the head and lens together, leaving the tripod feet planted.
+function endLineCamera(x,z,add){
+ const mast=[x,1.10,z],dark=C('#202935'),metal=C('#667080');
+ for(const dx of [-.36,.36,0]){
+  add('cylinder',segment([x+dx,.04,z+(dx ? .23 : -.38)],mast,.031),metal);
+ }
+ add('cube',pose(x,1.10,z,.26,.14,.28),dark);
+ const head=pose(x,1.34,z),lens=pose(x,1.34,z),light=pose(x,1.56,z),glass=C('#35536b'),red=C('#e45336');
+ function aim(m,width,height,length,offset,s,c){
+  m[0]=width*c;m[2]=-width*s;m[5]=height;m[8]=length*s;m[10]=length*c;
+  m[12]=x+offset*s;m[14]=z+offset*c;
+ }
+ return (r,ballX,ballZ)=>{
+  if(r.inView&&!r.inView(x,1.32,z,.86))return;
+  const dx=ballX-x,dz=ballZ-z,d=Math.hypot(dx,dz)||1,s=dx/d,c=dz/d;
+  aim(head,.43,.35,.72,0,s,c);
+  aim(lens,.30,.26,.18,.41,s,c);
+  aim(light,.095,.065,.084,.25,s,c);
+  r.add('cube',head,dark);
+  r.add('cube',lens,glass,'',false,.72);
+  r.add('cube',light,red,'',true);
+ };
+}
+
 export function makeStadium(r){
  const art=installSceneMaterials(r),fans=[],staffSprites=[],staffFallback=[],crowdFallback=[],staticParts=[],goalParts=[],lamps=[];let crowdGeometry=false;const add=(...args)=>(crowdGeometry?crowdFallback:staticParts).push(args);
  seed=31;
@@ -311,13 +356,27 @@ export function makeStadium(r){
  }
  for(const x of[-26.4,26.4])for(const z of[10,110])add('cube',pose(x,.25,z,.20,.50,.20),C('#ef7943'));
  installNightStadium(r,(...part)=>{const goal=part[0]==='cylinder'&&part[1][12]===0&&goalParts.find(g=>g.z===part[1][14]);if(goal)goal.parts.push(part);else add(...part);});
+ // Keep the operators behind the end line and well clear of the tunnel.
+ const cameras=[];
+ for(const z of [-1.55,121.55])for(const x of [-19,-8,8,19])cameras.push(endLineCamera(x,z,add));
+ const bench=staffSprites.map(([x,y,z,h,cell,width,shade],i)=>({
+  x,y,z,cell,delay:.08+(i%7)*.051,person:pose(x,y,z,h*width,h,1),shadow:pose(x,.016,z,.7,1,.55),
+  tint:[shade,shade,shade,1]
+ }));
+ const shadowTint=[1,1,1,.42];
  // Cache the seat transforms and tints. A packed bowl used to refill the
  // instance buffer with spectators behind the lens every frame.
  const audience=fans.map(([x,y,z,w,h,cell,shade,warm])=>({
-  transform:pose(x,y,z,w,h,1),cell,
+  transform:pose(x,y,z,w,h,1),cell,y,
+  delay:Math.abs(110-z)*.008+y*.023+warm*.24,
   tint:[shade*(.92+warm*.13),shade*(.96+warm*.04),shade*(1.06-warm*.14),1]
  }));
- return{draw(){for(const {z,parts}of goalParts){const foreground=z===3?r.eye[2]<z&&r.target[2]>z:r.eye[2]>z&&r.target[2]<z;if(!foreground)for(const p of parts)r.add(...p);}for(const p of staticParts)r.add(...p);
+ return{draw(ballX=0,ballZ=60,phase='pre',scoreTime){
+  if(r.reducedCrowdMotion){ballX=0;ballZ=60;scoreTime=undefined}
+  // Keep staff clear until the play resets, including while the runner is down.
+  const running=(phase==='run'||phase==='dead')&&!r.reducedCrowdMotion;
+  for(const camera of cameras)camera(r,ballX,ballZ);
+  for(const {z,parts}of goalParts){const foreground=z===3?r.eye[2]<z&&r.target[2]>z:r.eye[2]>z&&r.target[2]<z;if(!foreground)for(const p of parts)r.add(...p);}for(const p of staticParts)r.add(...p);
   if(!art.crowd)for(const p of crowdFallback)r.add(...p);
   else if(crowdFallback.length){
    // Loading can fail independently for the stands and sideline. Keep the
@@ -326,10 +385,23 @@ export function makeStadium(r){
    crowdFallback.length=0;
   }
   if(art.sideline&&staffFallback.length)staffFallback.length=0;
-  if(art.crowd)for(const {transform:m,cell,tint}of audience){
-   if(r.inView&&!r.inView(m[12],m[13]+.95,m[14],1.85))continue;
-   r.add('crowdSprite',m,tint,'crowd-atlas',false,cell,6);
+  if(art.crowd)for(const {transform:m,cell,tint,y,delay}of audience){
+   if(r.inView&&!r.inView(m[12],y+.95,m[14],1.95))continue;
+   const age=scoreTime==null?-1:scoreTime-delay;
+   m[13]=age>0?y+spectatorLift(age):y;
+   // Atlas cells 2 and 14 are the same blue-capped fan clapping and raising a fist.
+   const cheering=age>0&&cell>=2&&cell<3;
+   r.add('crowdSprite',m,tint,'crowd-atlas',false,cheering?cell+12:cell,6);
   }
-  if(art.sideline)for(const [x,y,z,h,cell,width,shade]of staffSprites){r.add('crowdSprite',pose(x,y,z,h*width,h,1),[shade,shade,shade,1],'sideline-atlas',false,cell,6);r.add('plane',pose(x,.016,z,.7,1,.55),[1,1,1,.42],'shadow',true)}else for(const p of staffFallback)r.add(...p);
+  if(art.sideline)for(const {x,y,z,cell,delay,person,shadow,tint}of bench){
+   if(r.inView&&!r.inView(x,1,z,2.2))continue;
+   const step=benchStep(x,z,ballX,ballZ,running,scoreTime,delay);
+   const end=z<0||z>120;
+   person[12]=shadow[12]=x+(end?0:Math.sign(x)*step);
+   person[14]=shadow[14]=z+(end?Math.sign(z-60)*step:0);
+   person[13]=y+.06*Math.sin(Math.PI*Math.min(1,Math.abs(step)/.43));
+   r.add('crowdSprite',person,tint,'sideline-atlas',false,cell,6);
+   r.add('plane',shadow,shadowTint,'shadow',true);
+  }else for(const p of staffFallback)r.add(...p);
   for(const pos of lamps){r.glow(pos,9,[.69,.82,1,.25]);r.glow(pos,2.25,[1,.97,.87,.61]);}},parts:staticParts.length};
 }

@@ -1,12 +1,12 @@
 import {quarterbackThrowPose} from './quarterback.js?v=football-finish-21';
-import {supportStep} from './field-motion.js';
+import {runnerCut,supportStep} from './field-motion.js';
 import {uploadRunnerPrototype} from './runner-prototype.js?v=2';
 import {gameAthleteScale} from './game-athlete.js';
 import {sanitizeGameGear,gearColor} from './game-gear.js';
 import {playerPresence} from './player-presence.js?v=visual-upgrade-1';
 // Full-game reference body with skinned team materials and distance-matched motion.
-import {contactFallProgress,contactFacing,contactBodyPose,contactFinishPose,contactFootTarget} from './contact-motion.js?v=tackle-drive-61';
-import {refineAthleteSurface,shapeReferenceFootballPlayer} from './athlete-surface.js?v=roster-joints-1';
+import {contactFallProgress,contactFacing,contactBodyPose,contactFinishPose,contactFootTarget,blockLeverage,wrapTargets} from './contact-motion.js?v=tackle-drive-61';
+import {polishPaintedShell,refineAthleteSurface,shapeReferenceFootballPlayer} from './athlete-surface.js?v=painted-shell-1';
 import {referenceGarmentRegions,referenceRunPhase,referenceGearRegions,referenceBodySmoothing,shapeReferenceRoster} from './reference-appearance.js?v=roster-joints-1';
 import {jerseyIdentityKey} from './jersey-identity.js?v=teams-1';
 import{identity,mul,translate,scale,rx,ry,rz}from'./renderer.js?v=football-foundation-44';
@@ -22,6 +22,7 @@ const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 
 // Meshy exports generic UUIDs for custom motions. Their stable export order is
 // kept here beside the asset so gameplay states remain explicit and reviewable.
+const FIELD_STRIDES=new Set(['carry-run','carry-sprint','carry-cut','carry-juke','route-release','route-stem','route-cut','qb-scramble']);
 export const MESHY_CLIPS=Object.freeze({
  run:0,walk:1,sprint:2,tackle:3,block:4,idle:5,idleAlt:6,throw:7,catch:8,celebrate:9,rest:10,
 });
@@ -289,7 +290,8 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
   pantsColor=mix(jerseyColor*.65,vec3(.57,.60,.63),.76);
  }
  vec3 trim=mix(mix(vec3(.68,.53,.28),vec3(.48,.075,.055),rival),kitTrim,customKit);
- float fabric=clamp(dot(sampleColor.rgb,vec3(.2126,.7152,.0722))/.22,.97,1.025);
+ // Suppress the donor jersey's painted digits beneath the live number.
+ float fabric=enhancedUniformMaterials?1.:clamp(dot(sampleColor.rgb,vec3(.2126,.7152,.0722))/.22,.97,1.025);
  albedo=mix(albedo,pow(jerseyColor*fabric,vec3(2.2)),jersey);
  albedo=mix(albedo,pow(pantsColor*fabric,vec3(2.2)),pants);
  float sockBand=(1.-smoothstep(.008,.016,abs(bindPosition.y-.264)))*pants;
@@ -317,6 +319,26 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
  albedo*=1.+knit*.035*knitAA*cloth;
  float collar=(1.-smoothstep(.006,.014,abs(bindPosition.y-1.415)))*(1.-smoothstep(.075,.115,abs(bindPosition.x)))*jersey;
  albedo=mix(albedo,pow(trim*.65,vec3(2.2)),collar*.8);
+ if(enhancedUniformMaterials){
+  // Follow the shoulder cap over the pads. Keep the pigment on fabric and
+  // feather both edges as the secondary piping recedes below one pixel.
+  float width=abs(bindPosition.x);
+  float cap=width+.35*(1.422-bindPosition.y)+.30*abs(bindPosition.z);
+  float panel=jersey*smoothstep(.155,.195,width)*smoothstep(1.19,1.29,bindPosition.y);
+  float aa=clamp(fwidth(cap)*.45,.001,.021);
+  float band=1.-smoothstep(.009,.013+aa,abs(cap-.264));
+  float piping=(1.-smoothstep(.003,.005+aa,abs(cap-.291)))*(1.-smoothstep(.006,.018,aa));
+  vec3 thread=pow(trim,vec3(2.2));
+  albedo=mix(albedo,thread,band*panel*.96);
+  albedo=mix(albedo,mix(vec3(.81),thread,.28),piping*panel*.88);
+  // A fitted waist with a narrow ribbed belt and contrasting keeper loops.
+  float waist=abs(bindPosition.y-.913);
+  float belt=(1.-smoothstep(.019,.027,waist))*pants;
+  float keeper=1.-smoothstep(.008,.015,abs(width-.092));
+  vec3 webbing=mix(vec3(.017,.021,.032),thread,.045);
+  albedo=mix(albedo,mix(webbing,pow(pantsColor,vec3(2.2))*.71,keeper),belt);
+  albedo*=1.-.26*cloth*(1.-smoothstep(.022,.064,waist));
+ }
  // Ink is shaded on the jersey's own triangles before skeletal deformation.
  // It shares the exact torso surface and cannot float or cut through it.
  float face=bindNormal.z>=0.?1.:-1.;
@@ -347,7 +369,9 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
  vec3 helmetBind=(bindPosition-vec3(0.,1.598,.01))/1.14+vec3(0.,1.585,-.01);
  float opening=smoothstep(.040,.079,helmetBind.z)*(1.-smoothstep(1.584,1.628,helmetBind.y));
  float shell=equipment*(1.-opening);
- float stripe=((1.-smoothstep(.011,.014,abs(helmetBind.x)))+(1.-smoothstep(.0018,.003,abs(abs(helmetBind.x)-.020))))*shell;
+ float stripeAA=enhancedUniformMaterials?clamp(fwidth(helmetBind.x)*.42,.0002,.009):0.;
+ float stripe=((1.-smoothstep(.011-stripeAA,.014+stripeAA,abs(helmetBind.x)))+
+   (1.-smoothstep(.0018,.003+stripeAA,abs(abs(helmetBind.x)-.020)))*(1.-smoothstep(.001,.006,stripeAA)))*shell;
  vec3 shellColor=mix(mix(vec3(.67,.51,.255),vec3(.48,.025,.035),rival),kitPrimary,customKit);
  shellColor=mix(shellColor*.76,mix(vec3(.87,.91,.91),vec3(.78,.80,.91),rival),stripe);
  // A pair of metallic wing marks on the painted side of the helmet.
@@ -371,13 +395,10 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
    albedo=pow(skinTone,vec3(2.2));
   }
   if(material==3){
-   vec3 paint=kitPrimary;
-   if(!enhancedUniformMaterials){
-    float width=abs(bindPosition.x);
-    float edge=fwidth(width);
-    float centerStripe=1.-smoothstep(.010-edge,.014+edge,width);
-    paint=mix(paint,rival>.5?jerseyColor:trim,centerStripe*.92);
-   }
+   float width=abs(bindPosition.x);
+   float edge=fwidth(width);
+   float centerStripe=1.-smoothstep(.010-edge,.014+edge,width);
+   vec3 paint=mix(kitPrimary,rival>.5?jerseyColor:trim,centerStripe*.92);
    albedo=pow(paint,vec3(2.2));
   }
   if(material==4)albedo=pow(mix(vec3(.34,.37,.42),gearFacemask.rgb,gearFacemask.a),vec3(2.2));
@@ -417,7 +438,7 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
  else{
   vec3 T=normalize(tangent-N*dot(N,tangent)),B=normalize(cross(N,T))*handedness;
   vec3 mapped=texture(normalMap,uv).xyz*2.-1.;
-  mapped.xy*=mix(mix(mix(.55,.16,skinArm),softenRoster?.18:.22,cloth),enhancedUniformMaterials?.07:.18,equipment);
+  mapped.xy*=mix(mix(mix(.55,.16,skinArm),softenRoster?.18:.22,cloth),enhancedUniformMaterials?.035:.18,equipment);
   N=normalize(mat3(T,B,N)*mapped);
  }
  vec3 V=normalize(eye-world),L0=normalize(vec3(-.48,.82,-.31)),L1=normalize(vec3(.62,.69,.38)),L2=normalize(vec3(-.20,.72,.65));float d0=max(dot(N,L0),0.),d1=max(dot(N,L1),0.),d2=max(dot(N,L2),0.);vec3 ambient=mix(vec3(.075,.09,.105),vec3(.20,.25,.34),N.y*.5+.5);vec3 lit=ambient+vec3(1.52,1.43,1.24)*d0+vec3(.38,.50,.72)*d1+vec3(.20,.24,.33)*d2;
@@ -434,10 +455,21 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
   float reflectedBank=smoothstep(.30,.82,max(dot(reflection,L0),dot(reflection,L1)));
   rgb+=vec3(.52,.62,.80)*shell*(.054*reflectedSky+.083*reflectedBank)*(.55+rim);
   rgb+=vec3(.31,.36,.42)*cage*rim*.19;
+  // The upper bowl and turf reflect on opposite sides of the clear coat.
+  // Long soft boxes along the sideline move with the viewer and helmet turn.
+  float flood=1.-smoothstep(.04,.14,abs(reflection.y-.60));
+  float bank=smoothstep(.34,.79,abs(reflection.x));
+  rgb+=vec3(.77,.87,1.)*shell*flood*bank*(.23+.27*rim);
+  rgb+=vec3(.024,.052,.033)*shell*(1.-smoothstep(-.70,-.18,reflection.y));
   // Give the cloth folds depth without tinting jersey numbers or custom gear.
   float foldOcclusion=mix(.78,1.,orm.r);
   rgb*=mix(1.,foldOcclusion,cloth*(1.-ink.a*printMask));
   rgb+=albedo*cloth*d2*.13;
+  float underPad=smoothstep(.125,.21,abs(bindPosition.x))*
+    (1.-smoothstep(.012,.115,abs(bindPosition.y-1.265)));
+  rgb*=1.-underPad*(1.-max(N.y,0.))*.19*jersey;
+  // Broad back light separates a dark jersey from the shaded seating bowl.
+  rgb+=vec3(.086,.112,.146)*rim*cloth*smoothstep(-.12,.64,N.y);
  }
  if(authoredRunner){
   // Coated equipment picks up the floodlights. Cloth and skin retain a
@@ -494,6 +526,7 @@ export class MeshyAthletes{
    const softBody=this.softenRoster?referenceBodySmoothing(sourcePositions,regions,gearRegions.arms,bodyVertices):null;
    const roster=this.rosterJointPolish?shapeReferenceRoster(positions,sourcePositions,regions,gearRegions.arms,bodyVertices,this.inverseBind,skinNames):null;
    const surface=refineAthleteSurface(roster?.positions||positions,decoded('NORMAL'),decoded('TANGENT'),accessor(primitive.indices),{regularizeHelmet:false,softBody});
+   if(this.enhancedUniformMaterials)polishPaintedShell(surface,bodyVertices);
    const refined={POSITION:surface.positions,NORMAL:surface.normals,TANGENT:surface.tangents};
    this.vao=gl.createVertexArray();gl.bindVertexArray(this.vao);
    const attribute=(location,name,size,integer=false)=>{const index=primitive.attributes[name],a=json.accessors[index],data=refined[name]||accessor(index),buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);gl.enableVertexAttribArray(location);if(integer)gl.vertexAttribIPointer(location,size,a.componentType,0,0);else gl.vertexAttribPointer(location,size,refined[name]?gl.FLOAT:a.componentType,refined[name]?false:Boolean(a.normalized),0,0)};
@@ -583,7 +616,11 @@ export class MeshyAthletes{
    const foot=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:'+footName]));this.aimJoint(locals,footName,side+'ToeBase',[foot[0],foot[1]-.047,foot[2]+.16]);
   }
  }
- supportFoot(locals,p,time){
+ supportFoot(locals,p,time,cut){
+  // Solve in the same root space that bonesFor uses for final skinning.
+  const hips=this.joints[0];
+  locals[hips].t[0]=this.base[hips].t[0];
+  locals[hips].t[2]=this.base[hips].t[2];
   this.plants??=new WeakMap();
   const marker=supportStep(p,time,this.plants.get(p));
   if(!marker){this.plants.delete(p);return}
@@ -599,6 +636,9 @@ export class MeshyAthletes{
   const gap=Math.hypot(point[0]-foot[0],point[2]-foot[2]);
   const w=marker.weight*Math.min(1,.24/Math.max(gap,.001));
   const target=foot.map((v,i)=>v+(point[i]-v)*w);
+  // The support solver keeps the lowest cleat on the turf. Flex the
+  // supporting leg under load, then extend it before releasing the toes.
+  if(cut)target[1]+=.078*marker.weight*marker.compression*cut.load;
   const a=Math.hypot(...locals[index(shin)].t),b=Math.hypot(...locals[index(shoe)].t);
   const delta=target.map((v,i)=>v-hip[i]),length=Math.hypot(...delta)||1;
   const axis=delta.map(v=>v/length),d=clamp(length,.06,a+b-.001);
@@ -770,8 +810,8 @@ export class MeshyAthletes{
    const hand=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:'+side+'Hand']));this.aimJoint(locals,side+'Hand',side+'HandMiddle4',[hand[0],hand[1]+.12,hand[2]+.05]);
   }
  }
- applyFootballPose(locals,p,phase,time,state){
-  const pulse=Math.sin(clamp(p.actionT||0,0,1)*Math.PI),side=p.actionSide||0,mirror=(p.index+p.team)%2?1:-1,hips=this.joints[0],beat=Math.sin(time*(6.4+(p.index%4)*.31)+p.index*.83),profile=ROLE_MOTION_PROFILES[p.role]||ROLE_MOTION_PROFILES.LB,speed=clamp(Math.hypot(p.vx||0,p.vz||0)/9,0,1),pilotPhase=authenticityPilotPhase(state,p,time);
+ applyFootballPose(locals,p,phase,time,state,cutPose){
+  const pulse=Math.sin(clamp(p.actionT||0,0,1)*Math.PI),side=p.actionSide||0,mirror=(p.index+p.team)%2?1:-1,hips=this.joints[0],beat=cutPose?Math.sin(referenceRunPhase(p)*Math.PI*2):Math.sin(time*(6.4+(p.index%4)*.31)+p.index*.83),profile=ROLE_MOTION_PROFILES[p.role]||ROLE_MOTION_PROFILES.LB,speed=clamp(Math.hypot(p.vx||0,p.vz||0)/9,0,1),pilotPhase=authenticityPilotPhase(state,p,time);
   if(phase==='pre'||phase==='snap'){
    // Sink into bent knees before the snap. Unload continuously into the first step.
    const load=phase==='pre'?1:1-smooth(p.actionT||0);
@@ -811,7 +851,12 @@ export class MeshyAthletes{
   }
   if(phase!=='pre'&&!p.engaged&&!/tackle|hit|miss|break|slide|stumble|dive/.test(state)){
    this.rotate(locals,'mixamorig:Spine',1,0,0,profile.lean*speed);
-   this.rotate(locals,'mixamorig:Spine2',0,0,1,clamp(-(p.motion?.turn||0)*.045,-.16,.16)*speed);
+   if(cutPose){
+    this.rotate(locals,'mixamorig:Spine2',0,0,1,cutPose.bank);
+    this.rotate(locals,'mixamorig:Spine',1,0,0,.13*cutPose.load);
+    this.rotate(locals,'mixamorig:Head',0,0,1,-.60*cutPose.bank);
+    if(!p.lookTarget&&!p.highPoint)this.rotate(locals,'mixamorig:Head',0,1,0,cutPose.look);
+   }else this.rotate(locals,'mixamorig:Spine2',0,0,1,clamp(-(p.motion?.turn||0)*.045,-.16,.16)*speed);
    this.rotate(locals,'mixamorig:LeftArm',1,0,0,-profile.arm*beat*speed);
    this.rotate(locals,'mixamorig:RightArm',1,0,0,profile.arm*beat*speed);
   }
@@ -860,7 +905,7 @@ export class MeshyAthletes{
    locals[hips].t[1]-=.025;this.rotate(locals,'mixamorig:Spine',1,0,0,.105);this.rotate(locals,'mixamorig:Spine2',1,0,0,.035);this.rotate(locals,'mixamorig:Head',1,0,0,-.045);
   }else if(state==='carry-sprint'){
    locals[hips].t[1]-=.045;this.rotate(locals,'mixamorig:Spine',1,0,0,.245);this.rotate(locals,'mixamorig:Spine2',1,0,0,.075);this.rotate(locals,'mixamorig:Head',1,0,0,-.095);this.rotate(locals,mirror>0?'mixamorig:LeftArm':'mixamorig:RightArm',1,0,0,-beat*.18);
-  }else if(state==='route-cut'||state==='carry-cut'){
+  }else if(!cutPose&&(state==='route-cut'||state==='carry-cut')){
    const cut=clamp(-(p.motion?.turn||0)*.12,-.34,.34),plant=cut>=0?1:-1,plantWeight=state==='carry-cut'?pilotPhase:1;locals[hips].t[1]-=.085*plantWeight;this.rotate(locals,'mixamorig:Spine2',0,0,1,cut);this.rotate(locals,plant>0?'mixamorig:RightUpLeg':'mixamorig:LeftUpLeg',1,0,0,-Math.abs(cut)*1.15);this.rotate(locals,plant>0?'mixamorig:RightLeg':'mixamorig:LeftLeg',1,0,0,Math.abs(cut)*.78);this.rotate(locals,plant>0?'mixamorig:RightUpLeg':'mixamorig:LeftUpLeg',0,0,1,-plant*Math.abs(cut)*.42);this.rotate(locals,'mixamorig:Spine',1,0,0,.12*plantWeight);
   }
   if(state==='carry-run'||state==='carry-sprint'||state.startsWith('carry-')){
@@ -874,7 +919,7 @@ export class MeshyAthletes{
   if(state.startsWith('throw-')){
    const release=clamp(p.throwT||0,0,1),coil=Math.sin(Math.min(1,release/.58)*Math.PI),follow=smooth(clamp((release-.48)/.52,0,1)),lob=state==='throw-lob',touch=state==='throw-touch',away=state==='throw-away';
    this.rotate(locals,'mixamorig:Spine2',0,1,0,-.22*coil+.18*follow);this.rotate(locals,'mixamorig:RightArm',1,0,0,-(.48+(lob?.28:touch?.12:0))*coil);this.rotate(locals,'mixamorig:RightForeArm',1,0,0,-.48*coil+.30*follow);this.rotate(locals,'mixamorig:LeftArm',0,0,1,-.16*coil);if(away){this.rotate(locals,'mixamorig:Spine2',0,0,1,(side||mirror)*.22*coil);this.rotate(locals,'mixamorig:RightArm',0,1,0,-.20*coil)}
-  }else if(p.action==='juke'){
+  }else if(!cutPose&&p.action==='juke'){
    this.rotate(locals,'mixamorig:Spine',0,0,1,-side*.24*pulse);
    this.rotate(locals,side>0?'mixamorig:RightUpLeg':'mixamorig:LeftUpLeg',1,0,0,-.42*pulse);this.rotate(locals,side>0?'mixamorig:RightLeg':'mixamorig:LeftLeg',1,0,0,.34*pulse);locals[hips].t[1]-=.12*pulse;
   }else if(p.action==='spin'){
@@ -965,11 +1010,19 @@ export class MeshyAthletes{
   this.poseStates.set(p.index,{...entry,actor:p,time,state,locals:blended,transitioning});return blended;
  }
  poseFor(p,phase,time){
-  const choice=this.choose(p,phase,time);let locals=this.poseLocals(choice.base,choice.baseTime);if(choice.overlay!==null)locals=this.mixLocals(locals,this.poseLocals(choice.overlay,choice.overlayTime),choice.overlayWeight);
+  const choice=this.choose(p,phase,time);
+  const cut=this.fieldMotion&&FIELD_STRIDES.has(choice.state)&&!p.fallen&&!p.engaged?runnerCut(p):null;
+  const stride=this.poseLocals(choice.base,choice.baseTime);
+  let locals=choice.overlay===null?stride:this.mixLocals(stride,this.poseLocals(choice.overlay,choice.overlayTime),choice.overlayWeight);
+  if(cut){
+   // The block overlay is for the pads. Keep its footwork out of the run.
+   this.strideJoints??=['Hips','LeftUpLeg','RightUpLeg','LeftLeg','RightLeg','LeftFoot','RightFoot','LeftToeBase','RightToeBase'].map(name=>this.namedNodes['mixamorig:'+name]);
+   for(const i of this.strideJoints)locals[i]=stride[i];
+  }
   // Remove excessive source-root bob before adding intentional football
   // crouches, catches and skills. This keeps feet believable on mobile.
   const hips=this.joints[0],baseY=this.base[hips].t[1],profile=ROLE_MOTION_PROFILES[p.role]||ROLE_MOTION_PROFILES.LB;locals[hips].t[1]=baseY+clamp(locals[hips].t[1]-baseY,-.10,.14)*profile.root;
-  this.applyFootballPose(locals,p,phase,time,choice.state);
+  this.applyFootballPose(locals,p,phase,time,choice.state,cut);
   const presence=playerPresence(p,phase,time);
   this.rotate(locals,'mixamorig:Spine2',1,0,0,presence.breath);
   this.rotate(locals,'mixamorig:Head',0,1,0,presence.scan);
@@ -978,7 +1031,19 @@ export class MeshyAthletes{
    for(const i of this.joints)locals[i]={t:[...this.base[i].t],r:[...this.base[i].r],s:[...this.base[i].s]};
    locals[hips].t[1]-=p.team===(p.offenseTeam??0)?.19:.23;
    this.rotate(locals,'mixamorig:Spine',1,0,0,p.blockStyle==='pass-anchor'?.16:.26);
-   this.rotate(locals,'mixamorig:Spine2',0,1,0,Math.sin(time*4+p.index)*.055);
+   if(this.fieldMotion&&Number.isInteger(p.engagedWith)){
+    // Shift over the loaded knee and turn the pads into the defender.
+    // The leg solve immediately below keeps the cleats under the hips.
+    const {drive,turn}=blockLeverage(p,time);
+    locals[hips].t[1]-=.042*Math.abs(drive);
+    locals[hips].t[2]+=.073*drive;
+    locals[hips].t[0]+=.16*turn;
+    this.rotate(locals,'mixamorig:Spine',1,0,0,.11*drive);
+    this.rotate(locals,'mixamorig:Spine2',0,1,0,turn);
+    this.rotate(locals,'mixamorig:Spine2',0,0,1,-.55*turn);
+    this.rotate(locals,'mixamorig:Head',1,0,0,-.08*drive);
+    this.rotate(locals,'mixamorig:Head',0,1,0,-.55*turn);
+   }else this.rotate(locals,'mixamorig:Spine2',0,1,0,Math.sin(time*4+p.index)*.055);
   }
   if(p.fallen&&p.contactRole)this.contactPose(locals,p);
   else if(phase==='pre'||p.engaged||['snap','receive-snap'].includes(p.action))this.plantLegs(locals,p,time);
@@ -986,7 +1051,7 @@ export class MeshyAthletes{
   if(this.fieldMotion&&!p.fallen&&!p.engaged&&phase!=='pre'&&phase!=='snap'){
    const m=p.motion;
    if(m&&m.speed>1.5){
-    const shift=clamp(m.bank||0,-.2,.2),lean=clamp(m.lean||0,-.1,.12);
+    const shift=cut?0:clamp(m.bank||0,-.2,.2),lean=clamp(m.lean||0,-.1,.12);
     this.rotate(locals,'mixamorig:Spine',0,0,1,shift*.6);
     this.rotate(locals,'mixamorig:Head',0,0,1,-shift*.55);
     this.rotate(locals,'mixamorig:Spine',1,0,0,lean*.75);
@@ -995,9 +1060,14 @@ export class MeshyAthletes{
    }
   }
   locals=this.blendLocals(p,locals,time,choice.state);
+  // Running states use the very same distance phase. Blending from the
+  // previous frozen leg pose here would drag the cleats through every cut.
+  if(cut&&FIELD_STRIDES.has(this.poseStates.get(p.index)?.fromState)){
+   for(const i of this.strideJoints)locals[i]=stride[i];
+  }
   if(this.fieldMotion&&['run','pass','flight','handoff'].includes(phase)&&
     (p.hasBall||p.receiving||p.role==='RB'||p.role==='WR'||p.role==='DB'||p.role==='LB')){
-   this.supportFoot(locals,p,time);
+   this.supportFoot(locals,p,time,cut);
   }else this.plants?.delete(p);
   return locals;
  }
@@ -1009,8 +1079,11 @@ export class MeshyAthletes{
   // The source scan reads slightly mascot-like at gameplay distance. A subtle
   // head correction restores football proportions without changing the mesh.
   const proportionHead=this.namedNodes['mixamorig:Head'];if(Number.isInteger(proportionHead))locals[proportionHead].s=locals[proportionHead].s.map(value=>value*.92);
-  // Gameplay owns world locomotion. Keep only the vertical bounce in root motion.
-  locals[hips].t[0]=this.base[hips].t[0];locals[hips].t[2]=this.base[hips].t[2];
+  // Strip locomotion from source clips. Engaged players instead start in
+  // bind pose and must keep the weight shift used by the two pad targets.
+  if(!(this.fieldMotion&&p.engaged&&Number.isInteger(p.engagedWith)&&!p.fallen)){
+   locals[hips].t[0]=this.base[hips].t[0];locals[hips].t[2]=this.base[hips].t[2];
+  }
   const world=new Array(locals.length),resolve=index=>world[index]||(world[index]=this.parents[index]<0?compose(locals[index].t,locals[index].r,locals[index].s):mul(resolve(this.parents[index]),compose(locals[index].t,locals[index].r,locals[index].s)));
   const left=this.namedNodes['mixamorig:LeftHand'],right=this.namedNodes['mixamorig:RightHand'],leftForearm=this.namedNodes['mixamorig:LeftForeArm'],rightForearm=this.namedNodes['mixamorig:RightForeArm'],chest=this.namedNodes['mixamorig:Spine2'],head=this.namedNodes['mixamorig:Head'];this.handTransforms.set(p.index,{hips:resolve(hips),head:Number.isInteger(head)?resolve(head):null,left:Number.isInteger(left)?resolve(left):null,right:Number.isInteger(right)?resolve(right):null,leftForearm:Number.isInteger(leftForearm)?resolve(leftForearm):null,rightForearm:Number.isInteger(rightForearm)?resolve(rightForearm):null,chest:Number.isInteger(chest)?resolve(chest):null});
   if(p.gameAthlete&&this.fieldCharacter){
@@ -1023,7 +1096,7 @@ export class MeshyAthletes{
  modelFor(p){
   const cached=this.frameModels.get(p.index);if(cached?.actor===p)return cached.model;
   const builds={OL:[1.14,1.025,1.09],DL:[1.12,1.035,1.10],QB:[1.015,.995,1.04],RB:[1.07,.976,1.06],WR:[.94,1.015,.94],TE:[1.07,1.045,1.05],LB:[1.075,1.025,1.06],DB:[.93,1,.94]},build=builds[p.role]||[1,1,1],variation=1+((p.index%5)-2)*.006;
-  let lift=0,pitch=0,roll=0,yaw=0;if(p.action==='hurdle')lift=Math.sin((p.actionT||0)*Math.PI)*.68;if(p.action==='truck')pitch=.29*Math.sin((p.actionT||0)*Math.PI);if(p.action==='juke')roll=-(p.actionSide||0)*.22*Math.sin((p.actionT||0)*Math.PI);if(p.action==='spin')yaw=(p.actionSide||1)*(p.actionT||0)*Math.PI*2;
+  let lift=0,pitch=0,roll=0,yaw=0;if(p.action==='hurdle')lift=Math.sin((p.actionT||0)*Math.PI)*.68;if(p.action==='truck')pitch=.29*Math.sin((p.actionT||0)*Math.PI);if(!this.fieldMotion&&p.action==='juke')roll=-(p.actionSide||0)*.22*Math.sin((p.actionT||0)*Math.PI);if(p.action==='spin')yaw=(p.actionSide||1)*(p.actionT||0)*Math.PI*2;
   if(p.highPoint&&!p.scoreDive){
    const load=p.highPoint.reach;
    lift+=.115*load*load;
@@ -1082,14 +1155,23 @@ export class MeshyAthletes{
   // A guessed point above the actor origin drifts away as the body turns down.
   for(const p of actors.filter(p=>p.contactRole!=='tackler')){
    const other=p.engaged&&actors[p.engagedWith],chest=other&&this.handTransforms.get(other.index)?.chest;
-   p.blockHands=chest?[-1,1].map(side=>{const beat=time*(4.2+(p.index%3)*.19)+p.index*.83+side*Math.PI/2,reset=Math.max(0,Math.sin(beat))**3,swim=p.blockStyle==='rush-swim'&&side===1,rip=p.blockStyle==='rush-rip'&&side===-1;return pointFromMatrix(mul(this.modelFor(other),chest),[side*.19,swim?.10+.20*reset:rip?-.22+.18*reset:-.10-.07*reset,.14+.06*reset]);}):null;
+   if(chest){
+    const pads=mul(this.modelFor(other),chest),phase=this.fieldMotion?blockLeverage(p,time).phase:time*(4.2+(p.index%3)*.19)+p.index*.83;
+    p.blockHands=[-1,1].map(side=>{
+     const reset=Math.max(0,Math.sin(phase+side*Math.PI/2))**3;
+     const swim=p.blockStyle==='rush-swim'&&side===1,rip=p.blockStyle==='rush-rip'&&side===-1;
+     // Clear the outside pad with one hand. The other keeps its purchase.
+     const flare=this.fieldMotion&&(swim||rip)?.105*reset:0;
+     return pointFromMatrix(pads,[side*(.19+flare),swim?.10+.20*reset:rip?-.22+.18*reset:-.10-.07*reset,.14+.06*reset]);
+    });
+   }else p.blockHands=null;
    this.frameBones.set(p.index,this.bonesFor(p,phase,time,prepared.get(p.index)));
   }
   for(const p of actors.filter(p=>p.contactRole==='tackler')){
    const runner=actors.find(a=>a.index===p.contactWith),chest=runner&&this.handTransforms.get(runner.index)?.chest;
    if(chest){const model=this.modelFor(runner),ribs=pointFromMatrix(mul(model,chest)),hips=pointFromMatrix(mul(model,this.handTransforms.get(runner.index).hips)),center=ribs.map((v,i)=>v*.7+hips[i]*.3),heading=runner.fallHeading??runner.heading??0;
     const clasp=smooth(((p.actionT||0)-.06)/.26),width=.34-.12*clasp;
-    p.contactHands=[-1,1].map(side=>[center[0]+Math.cos(heading)*side*width,center[1]-(p.contactVariant==='low-wrap'?.20:0),center[2]-Math.sin(heading)*side*width]);
+    p.contactHands=this.fieldMotion?wrapTargets(p,runner,ribs,hips):[-1,1].map(side=>[center[0]+Math.cos(heading)*side*width,center[1]-(p.contactVariant==='low-wrap'?.20:0),center[2]-Math.sin(heading)*side*width]);
    }else p.contactHands=null;
    this.frameBones.set(p.index,this.bonesFor(p,phase,time,prepared.get(p.index)));
   }

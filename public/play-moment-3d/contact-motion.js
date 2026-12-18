@@ -1,6 +1,46 @@
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 
+// Share a rhythm across a pair of linemen, keeping neighboring pairs out of
+// sync. The rusher loads on the opposite beat and the anchor absorbs the push.
+export function blockLeverage(p,time){
+ const offense=p.team===(p.offenseTeam??0);
+ const blocker=offense?p.index:p.engagedWith,rusher=offense?p.engagedWith:p.index;
+ const seed=(blocker??0)*.91+(rusher??0)*.36;
+ const phase=time*(7.8+.35*Math.sin(seed))+seed;
+ const pressure=Math.sin(phase)*(offense?1:-1);
+ const influence=(p.blockResult==='steer'||p.blockResult==='pancake') ? .38 : p.blockResult==='shed'?-.38:0;
+ const drive=clamp(pressure*.73+influence*(offense?1:-1),-1,1);
+ const side=p.blockStyle==='rush-swim'?1:p.blockStyle==='rush-rip'?-1:p.actionSide||1;
+ const edge=p.blockStyle==='rush-swim'||p.blockStyle==='rush-rip';
+ const turn=edge?side*(.14+.19*pressure):side*.10*Math.cos(phase);
+ return {drive,turn,phase};
+}
+
+// Wrap across the incoming line of contact. As the bodies go down, rotate
+// toward the final shoulder line and let the hands settle clear of the turf.
+export function wrapTargets(p,runner,ribs,hips){
+ const t=p.actionT||0,fall=contactFallProgress(runner);
+ const low=p.contactVariant==='low-wrap'||p.contactVariant==='dive';
+ const high=p.contactVariant==='shoulder-hit'||p.contactVariant==='big-hit';
+ const belt=.3+(low?.43:high?-.23:0)*(1-fall);
+ const center=ribs.map((v,i)=>v+(hips[i]-v)*belt);
+ const end=runner.fallHeading??runner.heading??0;
+ const closing=Math.atan2(center[0]-p.x,center[2]-p.z);
+ // Keep the same shoulder leading when a head-on wrap crosses +/- PI.
+ const start=p.contactStartHeading??closing;
+ const turn=Math.atan2(Math.sin(start-end),Math.cos(start-end))
+  +Math.atan2(Math.sin(closing-start),Math.cos(closing-start));
+ const facing=end+turn*(1-smooth((t-.32)/.38));
+ const x=Math.sin(facing),z=Math.cos(facing);
+ return [-1,1].map(sign=>{
+  const lead=sign===(p.actionSide||1);
+  const grip=smooth((t-(lead?.03:.11))/.24);
+  const spread=sign*(.36-.14*grip),reach=(.20*grip-.10)*(1-fall);
+  return [center[0]+z*spread+x*reach,Math.max(.16,center[1]+(lead?.055:-.055)*(1-fall)),center[2]-x*spread+z*reach];
+ });
+}
+
 // [defender start, carrier start, settle]. In a driving hit the carrier
 // gives way first. A diving or low tackle has the defender on the turf first.
 const CONTACT_FALL_TIMING={

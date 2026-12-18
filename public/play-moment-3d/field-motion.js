@@ -35,6 +35,23 @@ export function contactTravel(c,raw,fall){
  return {x,z,tx:x+Math.sin(theta)*radius,tz:z+Math.cos(theta)*radius};
 }
 
+// A route breaks before the hips finish turning. Let the helmet lead into
+// the new path while the pads follow the damped turn. All angles are local.
+export function runnerCut(p){
+ const speed=Math.hypot(p.vx||0,p.vz||0);
+ const drive=ease((speed-1.5)/3);
+ const yaw=(p.heading||0);
+ const lateral=(p.vx||0)*Math.cos(yaw)-(p.vz||0)*Math.sin(yaw);
+ const lead=clamp(lateral/Math.max(speed,1),-1,1);
+ const turn=clamp((p.motion?.turn||0)/3,-1,1);
+ const t=p.actionT||0;
+ const juke=p.action==='juke'?ease(t/.19)*(1-ease((t-.43)/.50)):0;
+ // Screen right in the field camera is negative field X.
+ const push=mix(turn,-(p.actionSide||0),juke);
+ const load=drive*Math.max(Math.abs(push),Math.abs(lead));
+ return {look:drive*(.35*lead+.14*push),bank:-drive*(.22*push+.08*lead),load};
+}
+
 // Calibrated on the two support intervals of the helmeted runner's run clip.
 // Place a world-space cleat marker once per stride, release for toe-off, and
 // discard it on seeks, cuts between shots or a new player occupying the slot.
@@ -51,10 +68,12 @@ export function supportStep(p,time,previous){
   &&Math.hypot(previous.x-p.x,previous.z-p.z)<1.1;
  // Predict the midpoint between heel strike and toe-off for a late first sample.
  const stride=1.65+1.25*ease((m.speed-2)/3)+.65*ease((m.speed-7)/3);
- const forward=.31-stride*local,width=(right?-1:1)*(.128+.052*clamp(Math.abs(m.turn||0)/3));
+ // The outside cleat takes the lateral load. Keep it fixed once planted.
+ const turn=clamp((m.turn||0)/3,-1,1),sign=right?-1:1;
+ const forward=.31-stride*local,width=sign*(.128+.085*Math.max(0,-sign*turn));
  const x=reuse?previous.x:p.x+f*forward+g*width;
  const z=reuse?previous.z:p.z+g*forward-f*width;
- return {x,z,weight,step,right,time};
+ return {x,z,weight,step,right,time,compression:ease((local+.07)/.13)*(1-ease((local-.06)/.17))};
 }
 
 // Follow the reach for the last few inches of a catchable lob. A bad throw

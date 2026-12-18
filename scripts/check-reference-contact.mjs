@@ -1,4 +1,5 @@
 import {scoringRun,advanceScorer} from '../public/play-moment-3d/scoring-run.js';
+import {blockLeverage,wrapTargets} from '../public/play-moment-3d/contact-motion.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';import {parseGLB} from '../public/play-moment-3d/meshy-athlete.js';import {MeshyAthletes} from '../public/play-moment-3d/reference-athlete.js';import {mul,point} from '../public/play-moment-3d/renderer.js';
 const f=readFileSync('public/play-moment-3d/assets/reference-helmeted-athlete-v1.glb'),{json,accessor}=parseGLB(f.buffer.slice(f.byteOffset,f.byteOffset+f.byteLength));const rig=Object.create(MeshyAthletes.prototype);rig.parents=new Int16Array(json.nodes.length).fill(-1);json.nodes.forEach((n,i)=>(n.children||[]).forEach(c=>rig.parents[c]=i));rig.namedNodes=Object.fromEntries(json.nodes.map((n,i)=>[n.name,i]));rig.base=json.nodes.map(n=>({t:n.translation||[0,0,0],r:n.rotation||[0,0,0,1],s:n.scale||[1,1,1]}));const skin=json.skins[0];rig.joints=skin.joints;rig.inverseBind=accessor(skin.inverseBindMatrices);for(const k of ['poseStates','handTransforms','supports','frameModels'])rig[k]=new Map();rig.renderer={shadowAvailable:false};rig.ready=true;rig.clips=json.animations.map(a=>{let duration=0;const channels=a.channels.map(c=>{const s=a.samplers[c.sampler],times=accessor(s.input);duration=Math.max(duration,times.at(-1));return{node:c.target.node,path:c.target.path,times,values:accessor(s.output),size:c.target.path==='rotation'?4:3}});return {duration,channels}});
@@ -157,3 +158,39 @@ for(const side of [-1,1]){
  assert(peak<.085,'Catch recovery should not jerk the football');
 }
 console.log('PASS both scoring shoulders, hand support, knee and continuous grip');
+
+// Sample the full-game pose on both sides of the line. Pushing into the pads
+// must move both sets of hips together without either hand losing its mark.
+for(const style of ['bull-rush','rush-swim','rush-rip']){
+ const [offense,defense]=[players[0],players[11]];
+ defense.blockStyle=style;
+ const heights=[],travel=[];
+ rig.poseStates.clear();
+ for(let frame=0;frame<60;frame++){
+  const time=frame/60;
+  assert(Math.abs(blockLeverage(offense,time).drive+blockLeverage(defense,time).drive)<1e-6);
+  rig.queueShadows(players,'pass',time);
+  for(const p of [offense,defense]){
+   const h=rig.handTransforms.get(p.index),model=rig.modelFor(p);
+   const pos=k=>[...mul(model,h[k])].slice(12,15);
+   for(const hand of ['left','right']){
+    const xyz=pos(hand);
+    assert(Math.min(...p.blockHands.map(target=>Math.hypot(...xyz.map((n,i)=>n-target[i]))))<.30,'Lost the opposing pad during '+style);
+   }
+   if(p===offense)travel.push(pos('hips')[2]);
+   if(p===defense)heights.push(Math.max(pos('left')[1],pos('right')[1]));
+  }
+ }
+ assert(Math.max(...travel)-Math.min(...travel)>.10,'Anchor should shift under pressure');
+ if(style==='rush-swim')assert(Math.max(...heights)-Math.min(...heights)>.15,'Swim must clear the shoulder');
+}
+for(const side of [-1,1]){
+ const runner={heading:0},ribs=[0,1.3,0],hips=[0,.9,0];
+ const hands=(t,contactVariant)=>wrapTargets({x:side,z:0,actionT:t,actionSide:side,contactVariant},runner,ribs,hips);
+ const reach=hands(.02,'wrap'),wrap=hands(.33,'wrap');
+ assert(Math.abs(wrap[0][2]-wrap[1][2])<Math.abs(reach[0][2]-reach[1][2]),'Clasp around both sides of the incoming runner');
+ assert(hands(.3,'low-wrap')[0][1]<hands(.3,'shoulder-hit')[0][1]-.20,'Low wrap should aim at the belt');
+}
+const headOn=x=>wrapTargets({x,z:1,actionT:.5,contactStartHeading:Math.PI},{heading:0},[0,1.3,0],[0,.9,0]);
+assert(Math.hypot(...headOn(.001)[0].map((v,i)=>v-headOn(-.001)[0][i]))<.01,'No arm swap across head-on contact');
+console.log('PASS paired block drives, moving pad contact and directional high/low wraps');

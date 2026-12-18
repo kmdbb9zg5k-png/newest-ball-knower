@@ -52,7 +52,13 @@ export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,exchange,fl
  }
  if(phase==='pass'){
   // Open up as the QB drops so the pressure and receiver markers stay legible.
-  return {eye:[qb.x-1.38,3.1,qb.z-4.35],target:[qb.x-.24,1,qb.z+1.34],fov:58};
+  // Hold the throwing shoulder through the drop. Ease in on the plant,
+  // leaving the routes visible until the player commits to a throw.
+  const windup=ease((qb.throwT||0)/.54);
+  const eye=[qb.x-1.45-.4*windup,2.58-.73*windup,qb.z-3.94+.83*windup];
+  const target=[qb.x-.24,1.12+.18*windup,qb.z+1.29-.55*windup];
+  clearSight(eye,target,actors,qb);
+  return {eye,target,fov:57-6*windup};
  }
  if(phase==='flight'&&flight){
   // Lead the arc slightly to compensate for the follow spring's travel time.
