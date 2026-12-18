@@ -87,3 +87,28 @@ export function meetLob(point,grip,remaining){
  const follow=weight*Math.min(1,.62/Math.max(.001,gap));
  return point.map((v,i)=>v+difference[i]*follow);
 }
+
+// Start the sweep as the center releases the snap. The back runs behind
+// the QB, meeting a backward pitch at a fixed spot rather than chasing it.
+export function tossTrack(start,line,side,snapTime,handoffTime){
+ const across=start[0]*side<0,deep=Math.abs(start[0])<.1;
+ const target=[side*(deep?4.65:across?3.15:6.45),line-5.85];
+ const velocity=[side*4.8,3.15],pickup=snapTime+.88*handoffTime;
+ return {start,target,side,velocity,pickup,snapTime};
+}
+
+export function tossStride(track,time){
+ const {start,target,velocity,pickup}=track;
+ const u=clamp(time/pickup),s=ease(u);
+ // Match the position and tangent on the first live running step.
+ const follow=pickup*u*u*(u-1)+Math.max(0,time-pickup);
+ return target.map((v,i)=>mix(start[i],v,s)+velocity[i]*follow);
+}
+
+export function tossBall(release,track,progress){
+ const t=clamp((progress-.46)/.42);
+ const [x,z]=track.target;
+ // Inside shoulder. Keep the arc independent of last-instant stick changes.
+ const end=[x-.24*track.side,1.38,z+.18];
+ return [mix(release[0],end[0],t),mix(release[1],end[1],t)+.54*4*t*(1-t),mix(release[2],end[2],t)];
+}

@@ -1,5 +1,5 @@
 import {playFieldSound} from './field-audio.js';
-import {contactTravel,skillVelocity,meetLob} from './field-motion.js';
+import {contactTravel,skillVelocity,meetLob,tossTrack,tossStride,tossBall} from './field-motion.js';
 import {fieldLevelFrame,installFieldView} from './field-camera.js';
 import {createScoreReplay,sidelineShot} from './score-replay.js';
 import {scoringRun,advanceScorer,FINISH_SECONDS} from './scoring-run.js';
@@ -48,6 +48,7 @@ export function normalizeControlKey(key){return typeof key==='string'&&key.lengt
 /** Let a preview link opt into assisted running without changing the default mode. */
 export function initialAssistMode(search=''){return new URLSearchParams(search).get('assist')==='1'}
 export function gameplayInstruction({phase,mode='run',assist=true,qbRunner=false}={}){
+ if(phase==='pre'&&mode==='run'&&assist)return 'AUTO RUN · SNAP THEN USE A MOVE';
  if(phase==='pre')return mode==='pass'?'CHOOSE A ROUTE · SNAP THE BALL':'AIM RUN DIRECTION WITH THE STICK · SNAP';
  if(phase==='snap')return'WATCH THE EXCHANGE';
  if(phase==='handoff')return assist?'HANDOFF · AUTO ROUTE ACTIVE':'HOLD THE STICK THROUGH THE HANDOFF';
@@ -697,6 +698,10 @@ export async function start(){
   document.querySelectorAll('#catchChoices button').forEach(button=>{button.classList.toggle('selected',button.dataset.catch===catchStyle);button.setAttribute('aria-pressed',String(button.dataset.catch===catchStyle))});
   const optionActive=mode==='run'&&currentPlay().option&&!playbookOpen&&!paused&&!ended&&!prePanel&&['pre','snap','handoff'].includes(phase);$('optionChoices').hidden=!optionActive;for(const choice of ['give','keep']){$('option-'+choice).setAttribute('aria-pressed',String(optionChoice===choice));$('option-'+choice).disabled=phase==='handoff'&&elapsed>handoffDuration(currentPlay())*.7}
   $('motionReceiver').disabled=Boolean(formationForPlay(currentPlay()).fullback);
+  const runAssist=$('runAssist');
+  runAssist.hidden=!soloFootball||mode!=='run'||phase!=='pre'||!!prePanel||playbookOpen||paused;
+  runAssist.setAttribute('aria-pressed',String(assist));
+  runAssist.textContent=assist?'AUTO RUN ON':'AUTO RUN OFF';
   $('playbook').hidden=!playbookOpen||paused||ended||replaying||phase==='cpu';$('hud').dataset.playbook=String(playbookOpen);$('control').hidden=false;$('instruction').hidden=playbookOpen||phase==='dead'||phase==='cpu';$('pre').hidden=phase!=='pre'||playbookOpen||paused||ended;$('live').hidden=!['pre','snap','handoff','pass','flight','run'].includes(phase)||playbookOpen||paused||ended||replaying;$('live').dataset.phase=pendingThrow?'windup':phase;$('hud').dataset.phase=pendingThrow?'windup':phase;$('hud').dataset.assist=String(assist);$('catchChoices').hidden=!(mode==='pass'&&!playbookOpen&&!paused&&!ended&&!replaying&&!prePanel&&(phase==='flight'&&flight&&!flight.throwAway));
   $('prePanel').hidden=!prePanel||phase!=='pre'||playbookOpen||paused||ended;$('adjustPlay').setAttribute('aria-expanded',String(Boolean(prePanel)));$('adjustPane').hidden=prePanel!=='adjust';$('audiblePane').hidden=prePanel!=='audible';$('adjustTab').setAttribute('aria-pressed',String(prePanel==='adjust'));$('audibleTab').setAttribute('aria-pressed',String(prePanel==='audible'));$('identifyMike').hidden=mode!=='run';$('adjustHelp').textContent=mode==='run'?'Mike sets which linebacker the run blockers target.':'Flip mirrors the routes. Motion moves the slot receiver.';$('snap').disabled=Boolean(receiverMotion);$('snapLabel').textContent=receiverMotion?'GETTING SET':'SNAP BALL';$('flipPlay').setAttribute('aria-pressed',String(runDirection<0));$('motionReceiver').setAttribute('aria-pressed',String(motioned));setPlayArt(playArtVisible);
   $('flipPlay').classList.toggle('active',runDirection<0);$('motionReceiver').classList.toggle('active',motioned);$('identifyMike').textContent='MIKE '+(actors[mikeIndex]?.number||54);$('identifyMike').classList.toggle('active',mikeIndex!==16);
@@ -1011,31 +1016,44 @@ function coverage(dt){
   if(phase==='snap'){
    const qb=actors[formationForPlay(currentPlay()).snapReceiver||5],center=actors[2],motion=fullGame?snapExchange({x:exchange.from[0],z:exchange.from[2]+.20},qb,elapsed):null,t=currentPlay().fake?clamp(elapsed/.48,0,1):motion?motion.progress:clamp(elapsed/.28,0,1),target=motion&&!currentPlay().fake?motion.target:[qb.x,currentPlay().fake?.65:1.38,qb.z+.25];
    qb.action='receive-snap';qb.actionT=t;qb.ballTarget=target;center.action='snap';center.actionT=t;center.ballTarget=motion?.centerTarget||null;
+   if(soloFootball&&mode==='run'&&currentPlay().pitch){
+    const rb=actors[6],concept=currentPlay(),side=Math.sign(concept.mesh[0])*runDirection;
+    exchange.toss??=tossTrack([rb.x,rb.z],snapZ,side,motion.duration,handoffDuration(concept));
+    move(rb,...tossStride(exchange.toss,Math.min(elapsed,motion.duration)),dt,9);
+    rb.action='receive-handoff';rb.actionT=t;
+   }
    exchange.ball=motion&&!currentPlay().fake?motion.ball:exchange.from.map((v,i)=>v+(target[i]-v)*t);if(!motion)exchange.ball[1]+=Math.sin(t*Math.PI)*.12;if(!motion||elapsed>.055)blockers(dt,mode==='run');resolvePlayerOverlaps();
-   if(t>=1){center.action=null;center.ballTarget=null;qb.hasBall=true;qb.action=null;qb.ballTarget=null;carrier=qb;const direct=currentPlay().direct;phase=direct?'run':mode==='run'?'handoff':'pass';elapsed=mode==='run'?0:.28;if(mode==='pass')qb.protectionStartedAt=simTime-elapsed;exchange=mode==='run'&&!direct?{kind:currentPlay().pitch?'pitch':'handoff',ball:target,qbStart:[qb.x,qb.z],rbStart:[actors[6].x,actors[6].z]}:null;updateControls()}
+   if(t>=1){center.action=null;center.ballTarget=null;qb.hasBall=true;qb.action=null;qb.ballTarget=null;carrier=qb;const direct=currentPlay().direct;phase=direct?'run':mode==='run'?'handoff':'pass';elapsed=mode==='run'?0:.28;if(mode==='pass')qb.protectionStartedAt=simTime-elapsed;exchange=mode==='run'&&!direct?{kind:currentPlay().pitch?'pitch':'handoff',ball:target,qbStart:[qb.x,qb.z],rbStart:[actors[6].x,actors[6].z],toss:exchange.toss}:null;updateControls()}
    return;
   }
   if(phase==='handoff'){
-   const qb=actors[5],rb=actors[6],concept=RUNS[selected],duration=handoffDuration(concept),t=clamp(elapsed/duration,0,1),meshX=concept.mesh[0]*runDirection,meshZ=snapZ+concept.mesh[1],pitch=Boolean(concept.pitch),keep=concept.option&&optionChoice==='keep',side=Math.sign(meshX-qb.startX)||runDirection;
+   const qb=actors[5],rb=actors[6],concept=RUNS[selected],duration=handoffDuration(concept),t=clamp(elapsed/duration,0,1),track=exchange.toss,meshX=track?track.target[0]:concept.mesh[0]*runDirection,meshZ=track?track.target[1]:snapZ+concept.mesh[1],pitch=Boolean(concept.pitch),keep=concept.option&&optionChoice==='keep',side=Math.sign(meshX-qb.startX)||runDirection;
    if(concept.option&&t>.7){$('optionChoices').hidden=true}
-   const guide=runConceptDirection(selected,0,meshX,meshZ,snapZ,runDirection,keep),control=openingRunControl(assist,input.x,input.z,snapDirection.x,snapDirection.z,guide.x,guide.z,true),world=control.manual?offenseVector(control.x,control.z):[control.x,control.z],exit=Math.hypot(...world)>.1?world:[guide.x,guide.z],exitSpeed=control.manual?4.8:4.6,qbHeading=qb.heading,qbX=pitch?side*.8:meshX-side*.76,qbZ=pitch?snapZ-4.65:meshZ-.12;
+   const guide=runConceptDirection(selected,0,meshX,meshZ,snapZ,runDirection,keep),control=openingRunControl(assist,input.x,input.z,snapDirection.x,snapDirection.z,guide.x,guide.z,true),world=control.manual?offenseVector(control.x,control.z):[control.x,control.z],exit=track?track.velocity:Math.hypot(...world)>.1?world:[guide.x,guide.z],exitSpeed=track?Math.hypot(...exit):control.manual?4.8:4.6,qbHeading=qb.heading,qbX=track?-.38*side:pitch?side*.8:meshX-side*.76,qbZ=track?snapZ-4.22:pitch?snapZ-4.65:meshZ-.12;
    move(qb,exchange.qbStart[0]+(qbX-exchange.qbStart[0])*smooth(t),exchange.qbStart[1]+(qbZ-exchange.qbStart[1])*smooth(t),dt,10);
-   const rbPoint=handoffRunnerPoint(exchange.rbStart,[meshX,meshZ],t,duration,exit,exitSpeed);move(rb,...rbPoint,dt,10);
+   const rbPoint=track?tossStride(track,track.snapTime+t*duration):handoffRunnerPoint(exchange.rbStart,[meshX,meshZ],t,duration,exit,exitSpeed);move(rb,...rbPoint,dt,10);
    if(keep&&t>.78){const n=Math.hypot(...exit)||1;move(qb,qbX+exit[0]/n*exitSpeed*(t-.78)*duration,qbZ+exit[1]/n*exitSpeed*(t-.78)*duration,dt,10);}
-   const facing=Math.atan2(rb.x-qb.x,rb.z-qb.z);qb.heading=qbHeading+Math.atan2(Math.sin(facing-qbHeading),Math.cos(facing-qbHeading))*(1-Math.exp(-9*dt));if(t<.72)rb.heading=Math.atan2(meshX-exchange.rbStart[0],meshZ-exchange.rbStart[1]);
+   const facing=track?Math.atan2(meshX-qb.x,meshZ-qb.z):Math.atan2(rb.x-qb.x,rb.z-qb.z);qb.heading=qbHeading+Math.atan2(Math.sin(facing-qbHeading),Math.cos(facing-qbHeading))*(1-Math.exp(-9*dt));if(!track&&t<.72)rb.heading=Math.atan2(meshX-exchange.rbStart[0],meshZ-exchange.rbStart[1]);
    const carrySide=(rb.index+rb.team)%2?-1:1,carryPoint=[rb.x+Math.cos(rb.heading)*carrySide*.22+Math.sin(rb.heading)*.22,1.30,rb.z-Math.sin(rb.heading)*carrySide*.22+Math.cos(rb.heading)*.22],meshPoint=[rb.x-Math.sin(qb.heading)*.16,1.30,rb.z-Math.cos(qb.heading)*.16],catchPoint=meshPoint.map((v,i)=>v+(carryPoint[i]-v)*smooth((t-.88)/.12)),grip=[qb.x+Math.sin(qb.heading)*.36,1.38,qb.z+Math.cos(qb.heading)*.36],reach=smooth((t-.45)/.40);
    if(pitch){
     // Freeze the release point once. Ownership is empty throughout the airborne pitch.
     if(t>=.46&&!exchange.release)exchange.release=[...grip];
     const flightT=clamp((t-.46)/.42,0,1);
-    exchange.ball=exchange.release?exchange.release.map((v,i)=>v+(catchPoint[i]-v)*flightT):grip;
-    exchange.ball[1]+=Math.sin(flightT*Math.PI)*.72;
+    if(track){
+     const pocket=exchange.release?tossBall(exchange.release,track,t):grip;
+     const tuck=smooth((t-.88)/.12);
+     exchange.ball=pocket.map((v,i)=>v+(carryPoint[i]-v)*tuck);
+     rb.lookTarget=t<.9?exchange.ball:null;
+    }else{
+     exchange.ball=exchange.release?exchange.release.map((v,i)=>v+(catchPoint[i]-v)*flightT):grip;
+     exchange.ball[1]+=Math.sin(flightT*Math.PI)*.72;
+    }
     qb.hasBall=t<.46;rb.hasBall=t>=.88;
    }else{exchange.ball=handoffBall(qb,rb,t,keep).ball;qb.hasBall=keep||t<.88;rb.hasBall=!keep&&t>=.88}
    qb.action='handoff';qb.actionT=t;qb.ballTarget=pitch?grip:t>.88?grip:exchange.ball;
    rb.action='receive-handoff';rb.actionT=t;
    // Show a receiving pocket, never arms reaching several yards after the ball.
-   rb.ballTarget=keep?null:t>.40?(t>.76?exchange.ball:catchPoint):null;
+   rb.ballTarget=track?(t>.69?exchange.ball:null):keep?null:t>.40?(t>.76?exchange.ball:catchPoint):null;
    if(rb.hasBall)carrier=rb;
    blockers(dt,true);resolvePlayerOverlaps();
    if(t>=1){qb.hasBall=Boolean(keep);qb.ballTarget=null;qb.action=keep?null:'handoff-finish';qb.actionStarted=simTime;qb.actionUntil=simTime+.48;qb.actionT=0;qb.vx=qb.vz=0;rb.hasBall=!keep;rb.ballTarget=null;rb.action=null;rb.actionT=0;carrier=keep?qb:rb;const n=Math.hypot(...exit)||1;carrier.vx=exit[0]/n*exitSpeed;carrier.vz=exit[1]/n*exitSpeed;carrier.moving=true;snapDirectionUntil=simTime+.75;phase='run';exchange=null;elapsed=0;updateControls()}
@@ -1074,7 +1092,10 @@ function coverage(dt){
   if(phase==='run'){
    let x=input.x,z=input.z;const kx=(keys.has('ArrowRight')||keys.has('d')?1:0)-(keys.has('ArrowLeft')||keys.has('a')?1:0),kz=(keys.has('ArrowUp')||keys.has('w')?1:0)-(keys.has('ArrowDown')||keys.has('s')?1:0);if(kx||kz){const len=Math.hypot(kx,kz);x=kx/len;z=kz/len}
    const liveMagnitude=Math.hypot(x,z);if(liveMagnitude>=.12)snapDirectionUntil=0;const concept=mode==='run'?RUNS[selected]:null,guide=concept?runConceptDirection(selected,elapsed,carrier.x,carrier.z,snapZ,runDirection,carrier===actors[5]&&optionChoice==='keep'):null,control=mode==='pass'&&carrier.catchStyle==='rac'?racControlVector(x,z):openingRunControl(assist,x,z,snapDirection.x,snapDirection.z,guide?.x,guide?.z,simTime<snapDirectionUntil);x=control.x;z=control.z;if(control.manual)[x,z]=offenseVector(x,z);
-   const sprintHeld=input.sprint||keys.has('Shift'),boosting=sprintHeld&&stamina>0;carrier.sprinting=boosting||carrier.role==='QB';const cut=cutSeverity(carrier.vx,carrier.vz,x,z);if(cut>.38&&simTime>=plantReady&&carrier.catchT<=0&&carrier.action!=='juke'&&carrier.action!=='spin'){plantReady=simTime+.42;const turnSide=Math.sign(carrier.vz*x-carrier.vx*z)||1;setTimedAction(carrier,'cut',.34,turnSide);stamina=clamp(stamina-(boosting?.06:.025),0,1);if(cut>.68)message(boosting?'SPRINT CUT · SPEED LOST':'PLANT & CUT',.48)}const styleSpeed=mode==='pass'&&carrier.role!=='QB'&&elapsed<1?(CATCH_STYLES[carrier.catchStyle||'rac']?.yac||1):1,cutPenalty=cut>.38?clamp(1-cut*(boosting?.34:.2),.58,1):1,contactSpeed=carrier.action==='break-tackle'&&carrier.actionT<.8?.68:carrier.action==='stumble'?.56:1,baseSpeed=carrierRunSpeed(carrier,boosting)*(carrier.role==='RB'?Math.min(1,styleSpeed):styleSpeed)*cutPenalty*contactSpeed,acceleration=(boosting?19:24)*ratingMultiplier(carrier.ratings.acceleration,.88,1.14)*ratingMultiplier(carrier.ratings.agility,.92,1.08)*(concept?.acceleration||1);stamina=clamp(stamina+(boosting?-.24:sprintHeld?0:.09)*dt,0,1);$('stamina').firstElementChild.style.width=(stamina*100)+'%';accelerate(carrier,x,z,baseSpeed,dt,acceleration,26);emitRunFx();carrier.catchT=Math.max(0,carrier.catchT-dt);
+   const sprintHeld=input.sprint||keys.has('Shift'),boosting=sprintHeld&&stamina>0;carrier.sprinting=boosting||carrier.role==='QB';const cut=cutSeverity(carrier.vx,carrier.vz,x,z);if(cut>.38&&simTime>=plantReady&&carrier.catchT<=0&&carrier.action!=='juke'&&carrier.action!=='spin'){plantReady=simTime+.42;const turnSide=Math.sign(carrier.vz*x-carrier.vx*z)||1;setTimedAction(carrier,'cut',.34,turnSide);stamina=clamp(stamina-(boosting?.06:.025),0,1);if(cut>.68)message(boosting?'SPRINT CUT · SPEED LOST':'PLANT & CUT',.48)}const styleSpeed=mode==='pass'&&carrier.role!=='QB'&&elapsed<1?(CATCH_STYLES[carrier.catchStyle||'rac']?.yac||1):1,cutPenalty=cut>.38?clamp(1-cut*(boosting?.34:.2),.58,1):1,contactSpeed=carrier.action==='break-tackle'&&carrier.actionT<.8?.68:carrier.action==='stumble'?.56:1,baseSpeed=carrierRunSpeed(carrier,boosting)*(carrier.role==='RB'?Math.min(1,styleSpeed):styleSpeed)*cutPenalty*contactSpeed,acceleration=(boosting?19:24)*ratingMultiplier(carrier.ratings.acceleration,.88,1.14)*ratingMultiplier(carrier.ratings.agility,.92,1.08)*(concept?.acceleration||1);stamina=clamp(stamina+(boosting?-.24:sprintHeld?0:.09)*dt,0,1);$('stamina').firstElementChild.style.width=(stamina*100)+'%';
+   // Carry momentum through the gather until the player steers.
+   const gathering=soloFootball&&concept?.pitch&&elapsed<.58&&simTime<snapDirectionUntil;
+   accelerate(carrier,x,z,baseSpeed,dt,acceleration,gathering?10.5:26);emitRunFx();carrier.catchT=Math.max(0,carrier.catchT-dt);
    if(carrier.highPoint?.securing){
     const grip=smooth((carrier.catchT-.17)/.28);
     carrier.highPoint=grip?{...carrier.highPoint,reach:grip,turn:grip}:null;
@@ -1084,7 +1105,7 @@ function coverage(dt){
     const qb=actors[5];
     if(soloFootball&&concept.pitch&&elapsed>.15&&qb.z<snapZ+5){
      // Follow the toss up the inside shoulder, without assigning a free block.
-     const lane=Math.sign(concept.mesh[0])*runDirection*3.7;
+     const lane=Math.sign(concept.mesh[0])*runDirection*Math.max(0,Math.min(3.7,Math.abs(carrier.x)-2.15));
      accelerate(qb,clamp((lane-qb.x)*.55,-1,1),1,5.9,dt,13,18);
     }else accelerate(qb,0,0,0,dt,12,18);
    }
@@ -1130,6 +1151,7 @@ function coverage(dt){
   let view;
   if(close){
    view=fieldLevelFrame({phase,actors,carrier,snapReceiver:formationForPlay(currentPlay()).snapReceiver,
+    pitchSide:soloFootball&&mode==='run'&&currentPlay().pitch?Math.sign(currentPlay().mesh[0])*runDirection:0,
     exchange,flight,finish,fall:contactFallProgress(carrier)});
   }else if(['pre','snap','pass'].includes(phase)){
    const back=phase==='pre'||phase==='snap'?Math.min(qb.z,actors[6].z):qb.z;
@@ -1386,6 +1408,11 @@ function coverage(dt){
   $('runTab').onclick=()=>setMode('run');$('passTab').onclick=()=>setMode('pass');$('snap').onpointerdown=e=>{snap();e.preventDefault()};$('snap').onclick=e=>{if(e.detail===0)snap()};$('flipPlay').onclick=flipPlay;$('motionReceiver').onclick=motionReceiver;$('identifyMike').onclick=identifyMike;$('scramble').onclick=()=>scramble();$('throwAway').onclick=throwAway;$('control').onclick=()=>{if(!paused)return;assist=!assist;input.x=input.z=0;replay.event('control-mode',{assist});updateControls()};$('pause').onclick=pause;$('resume').onclick=pause;$('watchReplay').onclick=watchReplay;document.querySelectorAll('#catchChoices button').forEach(button=>{button.onpointerdown=e=>{chooseCatch(button.dataset.catch);e.preventDefault()};button.onclick=e=>{if(e.detail===0)chooseCatch(button.dataset.catch)}});
   $('adjustPlay').onclick=()=>prePanel?closePrePanel():showPrePanel('adjust');$('adjustTab').onclick=()=>showPrePanel('adjust');$('audibleTab').onclick=()=>showPrePanel('audible');$('closePrePanel').onclick=()=>closePrePanel(true);
   $('playArt').onclick=togglePlayArt;
+  $('runAssist').onclick=()=>{
+   if(!soloFootball||mode!=='run'||phase!=='pre'||playbookOpen||paused)return;
+   assist=!assist;snapDirection={x:0,z:0};snapDirectionUntil=0;
+   replay.event('control-mode',{assist});updateControls();
+  };
   document.addEventListener('pointerdown',e=>{if(prePanel&&!e.target?.closest?.('#pre'))closePrePanel()});
   let playerTap=null;
   $('game').addEventListener('pointerdown',e=>{if(paused||(!liveUnit?.state&&(phase!=='pass'||pendingThrow)))return;playerTap={id:e.pointerId,x:e.clientX,y:e.clientY};});

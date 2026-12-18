@@ -42,8 +42,19 @@ function clearSight(eye,aim,actors,ignore){
  eye[1]+=obstruction*1.56;
 }
 
-export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,exchange,flight,finish,fall=0}){
+export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,pitchSide=0,exchange,flight,finish,fall=0}){
  const qb=actors[snapReceiver],rb=actors[6];
+ if(pitchSide&&(phase==='pre'||phase==='snap'||phase==='handoff')){
+  // Frame both ends of the pitch. Keep the lens behind the deepest back,
+  // including the I-formation fullback who passes beside the QB at the snap.
+  const startX=exchange?.toss?.start[0]??rb.x;
+  const follow=phase==='handoff'?ease((rb.actionT-.32)/.62):0;
+  const x=mix(qb.x,rb.x,.36+.64*follow);
+  const z=rb.z+mix(.9+clamp((qb.z-rb.z)*.3,0,1.3),.24,follow);
+  const shoulder=Math.abs(startX)<.1?-pitchSide*3.1:startX-.75;
+  const eye=[mix(shoulder,rb.x-.86-pitchSide*.82,follow),2.12,rb.z-3.8];
+  return {eye,target:[x,1.08,z],fov:55-3*follow};
+ }
  if(phase==='pre'||phase==='snap'){
   // Keep the weak shoulder open to see the snap and the first step.
   const side=rb.x>qb.x?1:-1;

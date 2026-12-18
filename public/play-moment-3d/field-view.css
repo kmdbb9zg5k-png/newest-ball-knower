@@ -40,3 +40,10 @@ body.field-view:not(.playing-unit) #hud[data-playbook="false"] .scorebug {
  color:white;font-size:10px;letter-spacing:.12em;font-weight:900;
  pointer-events:none;
 }
+#preTools #runAssist[aria-pressed="true"] {
+ color:#ffe19e;border-color:#ebc568;background:#211e14ed;
+}
+@media(max-width:620px) {
+ #preTools:has(#runAssist:not([hidden])) {gap:4px;flex-wrap:wrap;justify-content:center}
+ #preTools:has(#runAssist:not([hidden])) button {min-width:64px;padding:5px;font-size:8px}
+}
