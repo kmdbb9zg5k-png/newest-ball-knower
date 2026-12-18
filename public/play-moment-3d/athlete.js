@@ -24,9 +24,11 @@ export function prepareJerseys(r,actors){
   // The shared Meshy source uniform has a baked-in number. Keep only the live
   // digits in this texture so its transparent edges never form a jersey card.
   const meshKey='meshy-number-'+jerseyIdentityKey(p);if(!r.textures.has(meshKey)){
-   const n=document.createElement('canvas');n.width=n.height=128;const nc=n.getContext('2d'),home=!p.team;
-   nc.clearRect(0,0,128,128);
-   nc.textAlign='center';nc.textBaseline='middle';nc.font='900 82px Arial';nc.lineJoin='round';nc.lineWidth=8;nc.strokeStyle=p.kitTrim||(home?'#b7964f':'#8f3c38');nc.strokeText(String(p.number),64,68);nc.fillStyle=p.kitInk||(home?'#f1ead7':'#9b3f39');nc.fillText(String(p.number),64,68);r.texture(meshKey,n);r.texture('meshy-name-'+jerseyIdentityKey(p),jerseyNameCanvas(p));
+   const n=document.createElement('canvas');n.width=n.height=256;const nc=n.getContext('2d'),home=!p.team;
+   nc.scale(2,2);nc.clearRect(0,0,128,128);
+   nc.textAlign='center';nc.textBaseline='middle';nc.font='900 16px Arial,sans-serif';nc.fillStyle=k.ink;
+   nc.fillText(jerseySurname(p),64,15,115);
+   nc.font='900 90px Arial,sans-serif';nc.lineJoin='round';nc.lineWidth=2;nc.strokeStyle=p.kitTrim||(home?'#b7964f':'#8f3c38');nc.strokeText(String(p.number),64,73,119);nc.fillStyle=p.kitInk||(home?'#f1ead7':'#9b3f39');nc.fillText(String(p.number),64,73,119);r.texture(meshKey,n);r.texture('meshy-name-'+jerseyIdentityKey(p),jerseyNameCanvas(p));
   }
  }
 }

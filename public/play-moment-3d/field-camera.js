@@ -47,8 +47,8 @@ export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,exchange,fl
  if(phase==='pre'||phase==='snap'){
   // Keep the weak shoulder open to see the snap and the first step.
   const side=rb.x>qb.x?1:-1;
-  return {eye:[qb.x+side*2.52,2.02,qb.z-2.64],
-   target:[qb.x+side*.90,1.17,qb.z+.44],fov:49};
+  return {eye:[qb.x+side*1.32,1.68,qb.z-2.16],
+   target:[qb.x+side*.42,1.31,qb.z+.72],fov:53};
  }
  if(phase==='pass'){
   // Open up as the QB drops so the pressure and receiver markers stay legible.
@@ -84,15 +84,26 @@ export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,exchange,fl
  if(finish){
   // After the score the live controls are released. Dolly around the scorer
   // from the field side and lower to the landing, without crossing the rail.
-  const side=finish.side,angle=finish.wheel?1.35+.71*ease(finish.time/1.48):1.89*ease((finish.time+.24)/1.58);
+  const side=finish.side,angle=finish.wheel?1.35+.96*ease(finish.time/1.28):2.09*ease((finish.time+.24)/1.58);
   const x=p.x+Math.sin(finish.heading)*fall*.12,z=p.z+Math.cos(finish.heading)*fall*.12;
-  const distance=4.08-.57*fall;
-  return {eye:[x+side*Math.sin(angle)*distance,1.87-fall*.88,z-Math.cos(angle)*distance],
-   target:[x,1.12-.64*fall,z+.10],fov:47};
+  const distance=3.94-.83*fall+.54*ease((finish.time-1.85)/1.25);
+  return {eye:[x+side*Math.sin(angle)*distance,1.75-fall*.64,z-Math.cos(angle)*distance],
+   target:[x,1.12-.67*fall,z+.17],fov:46};
+ }
+ // Get beside a wrapped runner after the whistle. Follow the midpoint
+ // instead of letting the near defender cover the tackle from behind.
+ const tackler=actors[p.contactWith];
+ if(phase==='dead'&&p.fallen&&p.contactRole==='carrier'&&tackler){
+  const a=ease((p.actionT||0)/.72);
+  const side=Math.sign(p.actionSide||1),x=mix(p.x,tackler.x,.36),z=mix(p.z,tackler.z,.36);
+  const eye=[x+side*(.85+2.42*a),2.24-.96*fall,z-3.9+2.16*a];
+  const target=[x,.98-.56*fall,z+.18];
+  clearSight(eye,target,actors,p);
+  return {eye,target,fov:51-5*fall};
  }
  const lead=phase==='run'?.066:0,x=p.x+clamp((p.vx||0)*lead,-.7,.7),z=p.z+clamp((p.vz||0)*lead,-.7,.7);
  const pursuit=clamp((p.vx||0)*.17,-1.12,1.12);
- const eye=[x-.74-pursuit,2.37-.80*fall,z-3.94],target=[x,1.05-.60*fall,z+.24];
+ const eye=[x-.86-pursuit,2.12-.68*fall,z-3.8],target=[x,1.05-.60*fall,z+.24];
  if(phase==='run'||phase==='dead')clearSight(eye,target,actors,p);
  return {eye,target,fov:phase==='dead'?49:52};
 }

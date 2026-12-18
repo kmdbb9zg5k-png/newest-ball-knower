@@ -1,3 +1,5 @@
+import {quarterbackThrowPose} from './quarterback.js?v=football-finish-21';
+import {supportStep} from './field-motion.js';
 import {uploadRunnerPrototype} from './runner-prototype.js?v=2';
 import {gameAthleteScale} from './game-athlete.js';
 import {sanitizeGameGear,gearColor} from './game-gear.js';
@@ -109,7 +111,7 @@ export const PRE_SNAP_ROLE_POSES=Object.freeze(Object.fromEntries(
 ));
 // Role-specific crouch, stagger and torso lean precede planted-foot IK.
 export const ROLE_STANCE_PROFILES=Object.freeze({
- QB:Object.freeze({crouch:.055,lean:.035,knees:.10,elbows:.12,stagger:0}),
+ QB:Object.freeze({crouch:.168,lean:.16,knees:.26,elbows:.14,stagger:.063}),
  RB:Object.freeze({crouch:.115,lean:.11,knees:.17,elbows:.22,stagger:.04}),
  WR:Object.freeze({crouch:.075,lean:.12,knees:.12,elbows:.13,stagger:.09}),
  TE:Object.freeze({crouch:.095,lean:.13,knees:.14,elbows:.17,stagger:.06}),
@@ -276,6 +278,11 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
  float jersey=garment.x,pants=garment.y,cloth=garment.z,equipment=authoredRunner?0.:garment.w;
  vec3 jerseyColor=mix(mix(vec3(.065,.105,.18),vec3(.88,.90,.89),rival),kitColor,customKit);
  vec3 pantsColor=mix(jerseyColor*.8,vec3(.73,.77,.78),rival);
+ if(enhancedUniformMaterials){
+  pantsColor=mix(vec3(.52,.58,.64),mix(jerseyColor*.32,kitPrimary,.68),rival);
+  float sock=1.-smoothstep(.32,.39,bindPosition.y);
+  pantsColor=mix(pantsColor,mix(jerseyColor*.7,vec3(.90),rival),sock);
+ }
  if(authoredRunner&&enhancedUniformMaterials){
   // Team color remains on the chest and helmet. A neutral gray woven base
   // gives the pants believable material separation from the jersey.
@@ -285,6 +292,8 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
  float fabric=clamp(dot(sampleColor.rgb,vec3(.2126,.7152,.0722))/.22,.97,1.025);
  albedo=mix(albedo,pow(jerseyColor*fabric,vec3(2.2)),jersey);
  albedo=mix(albedo,pow(pantsColor*fabric,vec3(2.2)),pants);
+ float sockBand=(1.-smoothstep(.008,.016,abs(bindPosition.y-.264)))*pants;
+ albedo=mix(albedo,pow(trim,vec3(2.2)),sockBand*.82);
  float sidePanel=smoothstep(.13,.21,abs(bindPosition.x))*(1.-smoothstep(1.25,1.35,bindPosition.y))*jersey;
  albedo*=1.-sidePanel*.09;
  float pantStripe=(1.-smoothstep(.012,.021,abs(bindPosition.z+.012)))*smoothstep(.5,.8,abs(bindNormal.x))*pants;
@@ -311,9 +320,11 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
  // Ink is shaded on the jersey's own triangles before skeletal deformation.
  // It shares the exact torso surface and cannot float or cut through it.
  float face=bindNormal.z>=0.?1.:-1.;
- vec2 numberUV=vec2(bindPosition.x*face/.31+.5,(1.22-bindPosition.y)/.34+.5);
+ vec2 numberUV=vec2(bindPosition.x*face/.31+.5,(1.245-bindPosition.y)/.42+.5);
  float printMask=step(0.,numberUV.x)*step(numberUV.x,1.)*step(0.,numberUV.y)*step(numberUV.y,1.)*smoothstep(.35,.70,abs(bindNormal.z))*jersey*hasNumber;
  vec4 ink=texture(numberMap,clamp(numberUV,0.,1.));
+ // Only the back of the uniform gets a nameplate.
+ if(face>0.&&numberUV.y<.23)printMask=0.;
  albedo=mix(albedo,pow(ink.rgb,vec3(2.2)),ink.a*printMask);
  albedo*=mix(.98,1.02,playerSeed);
  // Compression material follows the existing skinned surface, including hands.
@@ -324,6 +335,8 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
  float rightTape=smoothstep(.02,.12,gearSkin.w)*(1.-smoothstep(.36,.62,gearSkin.w))*(1.-cloth);
  albedo=mix(albedo,pow(gearLeftSleeve.rgb,vec3(2.2)),leftArm*gearLeftSleeve.a);
  albedo=mix(albedo,pow(gearRightSleeve.rgb,vec3(2.2)),rightArm*gearRightSleeve.a);
+ float gloveMask=max(leftHand,rightHand)*(1.-cloth);
+ albedo=mix(albedo,vec3(.60,.65,.66),gloveMask*.70);
  albedo=mix(albedo,pow(gearGloves.rgb,vec3(2.2)),max(leftHand,rightHand)*gearGloves.a);
  albedo=mix(albedo,pow(gearLeftWrist.rgb,vec3(2.2)),leftTape*gearLeftWrist.a);
  albedo=mix(albedo,pow(gearRightWrist.rgb,vec3(2.2)),rightTape*gearRightWrist.a);
@@ -334,9 +347,14 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
  vec3 helmetBind=(bindPosition-vec3(0.,1.598,.01))/1.14+vec3(0.,1.585,-.01);
  float opening=smoothstep(.040,.079,helmetBind.z)*(1.-smoothstep(1.584,1.628,helmetBind.y));
  float shell=equipment*(1.-opening);
- float stripe=(1.-smoothstep(.012,.017,abs(helmetBind.x)))*shell;
+ float stripe=((1.-smoothstep(.011,.014,abs(helmetBind.x)))+(1.-smoothstep(.0018,.003,abs(abs(helmetBind.x)-.020))))*shell;
  vec3 shellColor=mix(mix(vec3(.67,.51,.255),vec3(.48,.025,.035),rival),kitPrimary,customKit);
- shellColor=mix(shellColor,mix(vec3(.035,.075,.12),vec3(.89,.90,.87),rival),stripe);
+ shellColor=mix(shellColor*.76,mix(vec3(.87,.91,.91),vec3(.78,.80,.91),rival),stripe);
+ // A pair of metallic wing marks on the painted side of the helmet.
+ vec2 badge=(helmetBind.zy-vec2(-.022,1.601))/.055;
+ float wing=smoothstep(-.97,-.90,badge.x)*(1.-smoothstep(.50,.60,badge.x))*
+  (1.-smoothstep(.13,.17,abs(abs(badge.y)-.26+.20*badge.x)))*smoothstep(.064,.103,abs(helmetBind.x));
+ shellColor=mix(shellColor,vec3(.85,.9,.91),wing);
  albedo=mix(albedo,pow(shellColor,vec3(2.2)),shell);
  float cage=equipment*opening*smoothstep(.103,.120,helmetBind.z);
  albedo=mix(albedo,pow(mix(vec3(.32,.35,.38),gearFacemask.rgb,gearFacemask.a),vec3(2.2)),cage);
@@ -414,7 +432,7 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
   // Keep the existing narrow light-bank glints over this softer highlight.
   float reflectedSky=smoothstep(-.08,.70,reflection.y);
   float reflectedBank=smoothstep(.30,.82,max(dot(reflection,L0),dot(reflection,L1)));
-  rgb+=vec3(.57,.70,.85)*shell*(.09*reflectedSky+.12*reflectedBank)*(.55+rim);
+  rgb+=vec3(.52,.62,.80)*shell*(.054*reflectedSky+.083*reflectedBank)*(.55+rim);
   rgb+=vec3(.31,.36,.42)*cage*rim*.19;
   // Give the cloth folds depth without tinting jersey numbers or custom gear.
   float foldOcclusion=mix(.78,1.,orm.r);
@@ -431,7 +449,16 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
   float broadSpec=pow(max(dot(normalize(L1+V),N),0.),34.);
   rgb+=vec3(.46,.57,.68)*broadSpec*(shell*.17+cage*.10);
  }
- float heroRim=pow(1.-max(dot(N,V),0.),4.2)*controlled;rgb+=vec3(.46,.31,.09)*heroRim;float fog=smoothstep(55.,190.,distance(eye,world));rgb=mix(rgb,vec3(.016,.026,.046),fog*.68);color=vec4(pow(film(rgb*1.08),vec3(1./2.2)),1.);}`;
+ // Soft stadium fill, cool painted reflections and a dark contact edge.
+ float bankHeight=abs(reflection.y-.38);
+ float bulbs=1.-smoothstep(.033,.11,bankHeight);
+ float spacing=smoothstep(.26,.6,cos(14.*reflection.x+4.*reflection.z));
+ rgb+=vec3(.72,.84,.98)*shell*(.06+.26*spacing)*bulbs;
+ rgb*=1.-.36*(1.-smoothstep(.03,.58,world.y));
+ // Scatter horizontal rows of stadium lights across the clear coat.
+ float lowGlow=smoothstep(.0,.68,reflection.y);
+ rgb+=vec3(.47,.65,.93)*shell*lowGlow*.08;
+ float heroRim=pow(1.-max(dot(N,V),0.),4.2)*controlled;rgb+=vec3(.22,.26,.32)*heroRim;float fog=smoothstep(15.,87.,distance(eye,world));rgb=mix(rgb,vec3(.016,.026,.046),fog*.68);color=vec4(pow(film(rgb*1.08),vec3(1./2.2)),1.);}`;
 
 const depthVertex=`#version 300 es
 precision highp float;precision highp int;
@@ -456,6 +483,13 @@ export class MeshyAthletes{
    this.joints=skin.joints;this.inverseBind=accessor(skin.inverseBindMatrices);if(this.joints.length>MAX_BONES)throw new Error('Meshy rig exceeds GPU bone budget');
    const regions=referenceGarmentRegions(sourcePositions,joints,weights,skinNames,bodyVertices);
    const positions=this.enhancedUniformMaterials?shapeReferenceFootballPlayer(sourcePositions,regions,bodyVertices):sourcePositions;
+   if(this.enhancedUniformMaterials){
+    // Taper the pad at the deltoid to avoid raised corners when the arm flexes.
+    for(let i=0;i<bodyVertices;i++){
+     const k=i*3,t=1-smooth((sourcePositions[k+1]-1.14)/.21)*.96;
+     for(let j=k;j<k+3;j++)positions[j]=sourcePositions[j]+t*(positions[j]-sourcePositions[j]);
+    }
+   }
    const gearRegions=referenceGearRegions(sourcePositions,joints,weights,skinNames,bodyVertices);
    const softBody=this.softenRoster?referenceBodySmoothing(sourcePositions,regions,gearRegions.arms,bodyVertices):null;
    const roster=this.rosterJointPolish?shapeReferenceRoster(positions,sourcePositions,regions,gearRegions.arms,bodyVertices,this.inverseBind,skinNames):null;
@@ -542,12 +576,42 @@ export class MeshyAthletes{
   const inverse=[-parent[0],-parent[1],-parent[2],parent[3]];locals[i].r=quatMul(quatMul(quatMul(inverse,q),parent),locals[i].r);
  }
  plantLegs(locals,p,time=0){
-  const wide=['OL','DL'].includes(p.role)?.28:p.role==='LB'?.25:.18,stagger=ROLE_STANCE_PROFILES[p.role]?.stagger||0;
+  const wide=['OL','DL'].includes(p.role)?.28:p.role==='LB'?.25:p.role==='QB'?.247:.198,stagger=ROLE_STANCE_PROFILES[p.role]?.stagger||0;
   for(const side of ['Left','Right']){
    const sign=side==='Left'?1:-1,beat=(p.engaged?(p.distance||0)*7+time*2.2:time*4.8)+p.index*1.7+(sign<0?Math.PI:0),step=p.engaged?Math.max(0,Math.sin(beat)):0,hipName=side+'UpLeg',kneeName=side+'Leg',footName=side+'Foot',hip=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:'+hipName])),target=[sign*wide,.075+step*.035,sign*stagger+(p.engaged?Math.cos(beat)*.065:0)],l1=Math.hypot(...locals[this.namedNodes['mixamorig:'+kneeName]].t),l2=Math.hypot(...locals[this.namedNodes['mixamorig:'+footName]].t),delta=target.map((v,i)=>v-hip[i]),distance=Math.hypot(...delta),axis=delta.map(v=>v/distance),d=clamp(distance,.05,l1+l2-.001),along=(l1*l1-l2*l2+d*d)/(2*d),height=Math.sqrt(Math.max(0,l1*l1-along*along)),pole=[0,0,1],dot=axis[2],bend=pole.map((v,i)=>v-axis[i]*dot),bl=Math.hypot(...bend)||1,knee=hip.map((v,i)=>v+axis[i]*along+bend[i]/bl*height);
    this.aimJoint(locals,hipName,kneeName,knee);this.aimJoint(locals,kneeName,footName,target);
-   const foot=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:'+footName]));this.aimJoint(locals,footName,side+'ToeBase',[foot[0],foot[1]-.035,foot[2]+.16]);
+   const foot=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:'+footName]));this.aimJoint(locals,footName,side+'ToeBase',[foot[0],foot[1]-.047,foot[2]+.16]);
   }
+ }
+ supportFoot(locals,p,time){
+  this.plants??=new WeakMap();
+  const marker=supportStep(p,time,this.plants.get(p));
+  if(!marker){this.plants.delete(p);return}
+  this.plants.set(p,marker);
+  if(!marker.weight)return;
+  const side=marker.right?'Right':'Left',thigh=side+'UpLeg',shin=side+'Leg',shoe=side+'Foot';
+  const index=name=>this.namedNodes['mixamorig:'+name];
+  const position=name=>pointFromMatrix(this.worldPose(locals,index(name)));
+  const hip=position(thigh),foot=position(shoe),model=this.modelFor(p);
+  const point=this.actorPoint(p,[marker.x,pointFromMatrix(model,foot)[1],marker.z]);
+  // Reuse the swinging leg and its authored phase. Correct only the stance
+  // foot and bound the correction when the route changes during support.
+  const gap=Math.hypot(point[0]-foot[0],point[2]-foot[2]);
+  const w=marker.weight*Math.min(1,.24/Math.max(gap,.001));
+  const target=foot.map((v,i)=>v+(point[i]-v)*w);
+  const a=Math.hypot(...locals[index(shin)].t),b=Math.hypot(...locals[index(shoe)].t);
+  const delta=target.map((v,i)=>v-hip[i]),length=Math.hypot(...delta)||1;
+  const axis=delta.map(v=>v/length),d=clamp(length,.06,a+b-.001);
+  const along=(a*a-b*b+d*d)/(2*d),height=Math.sqrt(Math.max(0,a*a-along*along));
+  const knee=position(shin),bend=knee.map((v,i)=>v-hip[i]);
+  const projection=bend.reduce((n,v,i)=>n+v*axis[i],0);
+  const pole=bend.map((v,i)=>v-projection*axis[i]);
+  const norm=Math.hypot(...pole);
+  if(norm<.0001)return;
+  this.aimJoint(locals,thigh,shin,hip.map((v,i)=>v+axis[i]*along+height*pole[i]/norm));
+  this.aimJoint(locals,shin,shoe,target);
+  const fixed=position(shoe),toe=position(side+'ToeBase');
+  this.aimJoint(locals,shoe,side+'ToeBase',lerpArray(toe,[fixed[0],fixed[1]-.025,fixed[2]+.16],marker.weight));
  }
  contactPose(locals,p){
   const t=p.actionT||0,fall=contactFallProgress(p),load=smooth(t/.22),tackler=p.contactRole==='tackler',side=p.actionSide||1;
@@ -564,10 +628,36 @@ export class MeshyAthletes{
   this.rotate(locals,'mixamorig:Spine2',0,1,0,side*(variant==='drag-down'?.24:.10)*drive);
   this.rotate(locals,'mixamorig:Spine2',0,0,1,side*.12*Math.sin(t*Math.PI));
   this.rotate(locals,'mixamorig:Head',1,0,0,-.12*fall);
+  const rise=p.scoreRecovering?1-t:0;
+  if(this.fieldMotion){
+   // The defender drives through one shoulder while the ball carrier folds
+   // away. Load the outside leg, then release it as the hip reaches the grass.
+   const squeeze=Math.sin(Math.PI*clamp((t-(tackler?.01:.08))/.37,0,1))*(1-fall);
+   if(!p.scoreDive){
+    locals[hips].t[1]-=squeeze*(tackler?.047:.067);
+    this.rotate(locals,'mixamorig:Spine',1,0,0,squeeze*(tackler?.085:.19));
+    this.rotate(locals,'mixamorig:Spine2',0,1,0,side*squeeze*(tackler?.14:-.19));
+    this.rotate(locals,'mixamorig:Head',1,0,0,-.12*squeeze);
+   }else if(rise){
+    this.rotate(locals,'mixamorig:Spine',1,0,0,.42*Math.sin(Math.PI*rise));
+    this.rotate(locals,'mixamorig:Spine2',0,1,0,-side*.22*Math.sin(Math.PI*rise));
+   }
+  }
   for(const name of ['Left','Right']){
    const sign=name==='Left'?1:-1,hipName=name+'UpLeg',kneeName=name+'Leg',footName=name+'Foot';
    const hip=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:'+hipName]));
    const target=contactFootTarget(p,sign);
+   if(p.scoreDive){
+    // Trail the toes during flight. On recovery the lead knee comes under
+    // the chest first so the player can push up instead of reversing the dive.
+    const air=p.scoreRecovering?0:Math.sin(Math.PI*clamp((t-.13)/.7,0,1));
+    target[1]+=air*(sign===side?.21:.09);
+    if(rise){
+     const load=Math.sin(Math.PI*rise);
+     target[2]+=(sign===side?.36:-.14)*load;
+     target[0]+=sign*.085*load;
+    }
+   }
    const l1=Math.hypot(...locals[this.namedNodes['mixamorig:'+kneeName]].t),l2=Math.hypot(...locals[this.namedNodes['mixamorig:'+footName]].t),delta=target.map((v,i)=>v-hip[i]),length=Math.hypot(...delta)||1,axis=delta.map(v=>v/length),d=clamp(length,.05,l1+l2-.001),along=(l1*l1-l2*l2+d*d)/(2*d),height=Math.sqrt(Math.max(0,l1*l1-along*along));
    const pole=[sign*.15,0,1],dot=pole.reduce((n,v,i)=>n+v*axis[i],0),bend=pole.map((v,i)=>v-axis[i]*dot),bl=Math.hypot(...bend)||1,knee=hip.map((v,i)=>v+axis[i]*along+bend[i]/bl*height);
    this.aimJoint(locals,hipName,kneeName,knee);this.aimJoint(locals,kneeName,footName,target);
@@ -599,6 +689,21 @@ export class MeshyAthletes{
   }else if(p.contactRole==='tackler'&&p.contactTarget){
    const center=this.actorPoint(p,p.contactTarget);
    for(const side of ['Left','Right']){const sign=side==='Left'?1:-1;this.reachArm(locals,side,[center[0]+sign*.24,center[1],center[2]+.12]);}
+  }else if(this.fieldMotion&&p.role==='QB'&&p.throwT>0&&!p.fallen){
+   const pass=quarterbackThrowPose(p.throwT,p.throwStyle);
+   const chest=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:Spine2']));
+   const target=offset=>chest.map((v,i)=>v+offset[i]);
+   this.aimJoint(locals,'RightArm','RightForeArm',target(pass.elbow));
+   this.aimJoint(locals,'RightForeArm','RightHand',target(pass.hand));
+   this.reachArm(locals,'Left',target([.09+.22*pass.load,-.10-.16*pass.drive,.26+.13*pass.load-.28*pass.drive]));
+  }else if(p.scoreSalute){
+   const raise=smooth((p.actionT||0)/.72);
+   const chest=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:Spine2']));
+   // Lift from the same two-handed grip used on the last recovery step.
+   const lift=smooth((p.actionT||0)/.27);
+   const lifted=p.actionSide>0?'Left':'Right';
+   this.reachArm(locals,lifted,[chest[0]+p.actionSide*(.09+.12*lift+.12*raise),
+    chest[1]+.045+.62*raise,chest[2]+.295+.045*lift-.25*raise]);
   }else if(p.highPoint?.reach>0){
    // Meet the lob above the inside shoulder and pull it to the chest.
    const {side,reach}=p.highPoint;
@@ -608,14 +713,20 @@ export class MeshyAthletes{
     this.reachArm(locals,arm,[center[0]+(arm==='Left'?.091:-.091),center[1],center[2]]);
    }
   }else if(p.scoreDive){
-   // Reach the ball with both hands, then pull it against the chest before landing.
-   const t=p.actionT,reach=p.scoreRecovering?0:smooth(t/.45)*(1-smooth((t-.56)/.29));
+   // Secure the catch against the chest, roll onto the outside shoulder,
+   // then post the free hand while coming up on the opposite knee.
+   const t=p.actionT,side=p.actionSide||1;
+   const tuck=smooth((t-.10)/.57),rise=p.scoreRecovering?1-t:0;
    const ribs=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:Spine2']));
    const hips=pointFromMatrix(this.worldPose(locals,this.joints[0]));
-   const center=ribs.map((n,i)=>n*.65+hips[i]*.35);
-   for(const side of ['Left','Right']){
-    const sign=side==='Left'?1:-1;
-    this.reachArm(locals,side,[center[0]+sign*.10,center[1]+.07+reach*.21,center[2]+.09+reach*.87],true);
+   const chest=lerpArray(ribs,hips,.18*tuck);
+   const center=[chest[0]+side*.237*tuck,chest[1]+.045+.099*tuck,chest[2]+.295-.15*tuck];
+   for(const arm of ['Left','Right']){
+    const sign=arm==='Left'?1:-1;
+    const grip=[center[0]+sign*.09,center[1],center[2]];
+    const support=[-side*.39,.065,ribs[2]+.045];
+    const post=sign!==side?smooth((rise-.025)/.19)*(1-smooth((rise-.40)/.4)):0;
+    this.reachArm(locals,arm,lerpArray(grip,support,post),tuck);
    }
   }else if(p.fallen&&p.contactRole==='carrier'){
    // Keep the ball tucked against the ribs during the hit and landing.
@@ -623,8 +734,18 @@ export class MeshyAthletes{
    const ribs=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:Spine2'])),hips=pointFromMatrix(this.worldPose(locals,this.joints[0])),chest=ribs.map((v,i)=>v*.65+hips[i]*.35);
    // Brace above the ribcage. A downward elbow pole intersects the turf and
    // the ground-support solver then lifts the entire fallen athlete into the air.
-   this.reachArm(locals,right?'Right':'Left',[chest[0]+(right?-.07:.07),chest[1]+.025,chest[2]+.01],true);
-   this.reachArm(locals,right?'Left':'Right',[chest[0]+(right?-.01:.01),chest[1]+.05,chest[2]+.025],true);
+   const brace=this.fieldMotion&&p.action!=='get-up'?smooth((p.actionT||0)/.27):1;
+   // Blend from the preceding running pose before clamping the elbows in.
+   // By the time the runner falls both hands must already cover the ball.
+   const cover=(side,target)=>{
+    const arm=locals[this.namedNodes['mixamorig:'+side+'Arm']];
+    const forearm=locals[this.namedNodes['mixamorig:'+side+'ForeArm']];
+    const a=arm.r,b=forearm.r;
+    this.reachArm(locals,side,target,true);
+    if(brace<1){arm.r=slerp(a,arm.r,brace);forearm.r=slerp(b,forearm.r,brace)}
+   };
+   cover(right?'Right':'Left',[chest[0]+(right?-.07:.07),chest[1]+.025,chest[2]+.01]);
+   cover(right?'Left':'Right',[chest[0]+(right?-.01:.01),chest[1]+.05,chest[2]+.025]);
   }else if(p.action==='handoff-finish'){
    const t=smooth(p.actionT||0);for(const side of ['Left','Right']){const sign=side==='Left'?1:-1;this.reachArm(locals,side,[sign*(.12+.14*t),1.18-.28*t,.34-.16*t]);}
   }else if(p.engaged&&p.blockHands){
@@ -644,6 +765,24 @@ export class MeshyAthletes{
  }
  applyFootballPose(locals,p,phase,time,state){
   const pulse=Math.sin(clamp(p.actionT||0,0,1)*Math.PI),side=p.actionSide||0,mirror=(p.index+p.team)%2?1:-1,hips=this.joints[0],beat=Math.sin(time*(6.4+(p.index%4)*.31)+p.index*.83),profile=ROLE_MOTION_PROFILES[p.role]||ROLE_MOTION_PROFILES.LB,speed=clamp(Math.hypot(p.vx||0,p.vz||0)/9,0,1),pilotPhase=authenticityPilotPhase(state,p,time);
+  if(phase==='pre'||phase==='snap'){
+   // Sink into bent knees before the snap. Unload continuously into the first step.
+   const load=phase==='pre'?1:1-smooth(p.actionT||0);
+   const line=p.role==='OL'||p.role==='DL';
+   const amount=(line?.43:p.role==='QB'?.36:.245)*load;
+   for(const side of ['Left','Right']){
+    const lateral=side==='Left'?1:-1;
+    this.rotate(locals,'mixamorig:'+side+'UpLeg',1,0,0,-amount);
+    this.rotate(locals,'mixamorig:'+side+'Leg',1,0,0,amount*1.85);
+    this.rotate(locals,'mixamorig:'+side+'Foot',1,0,0,-amount*.85);
+    this.rotate(locals,'mixamorig:'+side+'UpLeg',0,0,1,lateral*amount*.29);
+   }
+   if(p.index!==2){
+    this.rotate(locals,'mixamorig:Spine',1,0,0,amount*.82);
+    this.rotate(locals,'mixamorig:Spine2',1,0,0,amount*.26);
+    this.rotate(locals,'mixamorig:Head',1,0,0,-amount*.73);
+   }
+  }
   if(phase==='pre'){
    const profile=ROLE_STANCE_PROFILES[p.role]||ROLE_STANCE_PROFILES.LB;locals[hips].t[1]-=profile.crouch;
    this.rotate(locals,'mixamorig:Spine',1,0,0,profile.lean);
@@ -837,7 +976,22 @@ export class MeshyAthletes{
   if(p.fallen&&p.contactRole)this.contactPose(locals,p);
   else if(phase==='pre'||p.engaged||['snap','receive-snap'].includes(p.action))this.plantLegs(locals,p,time);
   if((phase==='pre'||p.engaged||p.fallen||choice.state==='idle'||choice.state==='qb-pocket')&&!p.ballTarget&&!p.blockHands&&!(p.fallen&&p.contactRole))this.readyArms(locals,p,p.fallen);
+  if(this.fieldMotion&&!p.fallen&&!p.engaged&&phase!=='pre'&&phase!=='snap'){
+   const m=p.motion;
+   if(m&&m.speed>1.5){
+    const shift=clamp(m.bank||0,-.2,.2),lean=clamp(m.lean||0,-.1,.12);
+    this.rotate(locals,'mixamorig:Spine',0,0,1,shift*.6);
+    this.rotate(locals,'mixamorig:Head',0,0,1,-shift*.55);
+    this.rotate(locals,'mixamorig:Spine',1,0,0,lean*.75);
+    this.rotate(locals,'mixamorig:Head',1,0,0,-lean*.42);
+    locals[hips].t[1]-=.18*Math.abs(shift);
+   }
+  }
   locals=this.blendLocals(p,locals,time,choice.state);
+  if(this.fieldMotion&&['run','pass','flight','handoff'].includes(phase)&&
+    (p.hasBall||p.receiving||p.role==='RB'||p.role==='WR'||p.role==='DB'||p.role==='LB')){
+   this.supportFoot(locals,p,time);
+  }else this.plants?.delete(p);
   return locals;
  }
  bonesFor(p,phase,time,prepared=null){
@@ -861,18 +1015,22 @@ export class MeshyAthletes{
  }
  modelFor(p){
   const cached=this.frameModels.get(p.index);if(cached?.actor===p)return cached.model;
-  const builds={OL:[1.14,1.025,1.09],DL:[1.12,1.035,1.10],QB:[.98,1.02,.98],RB:[1.04,.985,1.02],WR:[.94,1.015,.94],TE:[1.07,1.045,1.05],LB:[1.075,1.025,1.06],DB:[.93,1,.94]},build=builds[p.role]||[1,1,1],variation=1+((p.index%5)-2)*.006;
+  const builds={OL:[1.14,1.025,1.09],DL:[1.12,1.035,1.10],QB:[1.015,.995,1.04],RB:[1.07,.976,1.06],WR:[.94,1.015,.94],TE:[1.07,1.045,1.05],LB:[1.075,1.025,1.06],DB:[.93,1,.94]},build=builds[p.role]||[1,1,1],variation=1+((p.index%5)-2)*.006;
   let lift=0,pitch=0,roll=0,yaw=0;if(p.action==='hurdle')lift=Math.sin((p.actionT||0)*Math.PI)*.68;if(p.action==='truck')pitch=.29*Math.sin((p.actionT||0)*Math.PI);if(p.action==='juke')roll=-(p.actionSide||0)*.22*Math.sin((p.actionT||0)*Math.PI);if(p.action==='spin')yaw=(p.actionSide||1)*(p.actionT||0)*Math.PI*2;
+  if(p.highPoint&&!p.scoreDive){
+   const load=p.highPoint.reach;
+   lift+=.115*load*load;
+  }
   if(p.scoreDive&&!p.scoreRecovering){
    const air=clamp((p.actionT-.13)/.69,0,1);
-   lift=.29*4*air*(1-air);
+   lift=.29*4*air*(1-air)+.115*(p.highPoint?.reach||0)**2;
   }
   if(p.action==='break-tackle')roll+=(p.actionSide||1)*.18*Math.sin((p.actionT||0)*Math.PI);if(p.action==='miss')pitch+=.34*Math.sin((p.actionT||0)*Math.PI);if(p.engaged)pitch+=.11;if(p.reactionT>0)roll+=(p.reactionSide||1)*.12*Math.sin(clamp(p.reactionT,0,1)*Math.PI);
   const body=contactBodyPose(p),articulated=p.fallen&&p.contactRole,fall=articulated?0:body.pitch,fallRoll=articulated?0:body.roll;
   const heading=contactFacing(p);
   const basis=mul(ry(heading+yaw),mul(rx(fall+pitch),mul(rz(roll+fallRoll),scale(1.17*build[0]*variation,1.17*build[1]/variation,1.17*build[2]*variation))));
   const supports=this.supports.get(p.index),floor=supports?.length?Math.min(...supports.map(s=>pointFromMatrix(basis,s.point)[1]-s.radius)):0;
-  const model=mul(translate(p.x,lift+.025-floor,p.z),basis);this.frameModels.set(p.index,{actor:p,model});return model;
+  const model=mul(translate(p.x,lift+(p.fallen?.025:.008)-floor,p.z),basis);this.frameModels.set(p.index,{actor:p,model});return model;
 
  }
  geometryFor(p){
@@ -880,6 +1038,27 @@ export class MeshyAthletes{
   const homeRunner=this.runnerPrototype&&p.role==='RB'&&!p.team;
   const skillPlayer=this.skillPlayerPrototype&&!p.gameGear&&(p.role==='WR'||p.role==='DB');
   return homeRunner||skillPlayer?this.runnerMesh:this;
+ }
+ soleOcclusion(actors){
+  const r=this.renderer;
+  for(const p of actors){
+   if((p.x-r.eye[0])**2+(p.z-r.eye[2])**2>24*24)continue;
+   const root=this.modelFor(p),contacts=this.supports.get(p.index)||[];
+   const soft=(x,z,w,h,strength)=>{
+    if(strength<.025)return;
+    const shape=mul(translate(x,.031,z),mul(ry(p.heading),scale(w,1,h)));
+    r.add('plane',shape,[.01,.017,.038,strength],'shadow',true);
+   };
+   // Multi-bank lights create a wider soft shadow around the contact core.
+   soft(p.x+.26,p.z+.16,2.38,1.46,.18);
+   soft(p.x-.25,p.z-.12,1.58,1.14,.12);
+   for(let i=0;i<contacts.length;i++){
+    const {point,radius}=contacts[i],v=pointFromMatrix(root,point),gap=Math.max(0,v[1]-radius-.025);
+    if(gap>.38)continue;
+    const t=1-smooth(gap/.38);
+    soft(v[0],v[2],.38+gap,.49+gap,.64*t);
+   }
+  }
  }
  queueShadows(actors,phase,time){
   if(!this.ready)return false;this.phase=phase;this.frameBones=new Map();this.frameModels.clear();
@@ -915,6 +1094,8 @@ export class MeshyAthletes{
   let chosen=null;this.runnerDraws=0;
   for(const p of actors){
    if(p.gameAthlete&&custom&&custom.index===p.index){chosen=p;continue;}
+   // Pose and shadow data above remain available to contacts off camera.
+   if(this.fieldMotion&&!p.hasBall&&this.renderer.inView&&!this.renderer.inView(p.x,1.08,p.z,p.fallen?2.6:2.15))continue;
    const gear=sanitizeGameGear(p.gameGear);for(const key of Object.keys(gear))gl.uniform4fv(this.uniforms['gear'+key[0].toUpperCase()+key.slice(1)],gearColor(gear[key],p.kitPrimary));const number=this.renderer.textures.get('meshy-number-'+jerseyIdentityKey(p));gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,number||this.textures[0]);gl.uniform1f(this.uniforms.hasNumber,number?1:0);const rgb=value=>[1,3,5].map(i=>parseInt((value||'#000000').slice(i,i+2),16)/255);gl.uniform1f(this.uniforms.customKit,p.kitJersey?1:0);gl.uniform3fv(this.uniforms.kitColor,rgb(p.kitJersey));gl.uniform3fv(this.uniforms.kitTrim,rgb(p.kitTrim));gl.uniform3fv(this.uniforms.kitPrimary,rgb(p.kitPrimary));const model=this.modelFor(p);
    const dimensions=p.gameAthlete&&gameAthleteScale(p.gameAthlete);
    gl.uniformMatrix4fv(this.uniforms.model,false,dimensions?mul(model,scale(dimensions.width,dimensions.height,dimensions.width)):model);gl.uniformMatrix4fv(this.uniforms.bones,false,this.frameBones?.get(p.index)||this.bonesFor(p,phase,time)); gl.uniform1f(this.uniforms.rival,p.team?1:0);gl.uniform1f(this.uniforms.controlled,p.hasBall?1:0);gl.uniform1f(this.uniforms.playerSeed,((p.index*37+p.team*11)%17)/16);const mesh=this.geometryFor(p),authored=mesh===this.runnerMesh;gl.bindVertexArray(mesh.vao);gl.uniform1i(this.uniforms.authoredRunner,authored?1:0);gl.drawElements(gl.TRIANGLES,mesh.indexCount,mesh.indexType,0);if(authored)this.runnerDraws++;this.renderer.drawCalls++}
@@ -928,13 +1109,33 @@ export class MeshyAthletes{
   const phase=arguments[1]||this.phase||'run';if(!this.ready||!p)return null;const hands=this.handTransforms.get(p.index);if(!hands)return null;
   const model=this.modelFor(p),worldPoint=(matrix,offset=[0,0,0])=>pointFromMatrix(mul(model,matrix),offset),between=(a,b,t)=>a.map((value,index)=>value+(b[index]-value)*t),normal=(a,b)=>{const v=b.map((value,index)=>value-a[index]),length=Math.hypot(...v)||1;return v.map(value=>value/length)};
   const left=hands.left&&worldPoint(hands.left),right=hands.right&&worldPoint(hands.right),chest=hands.chest&&worldPoint(hands.chest,[0,.055,-.015]);
-  if((p.highPoint?.reach>0||p.role==='QB'&&['pre','pass','handoff'].includes(phase))&&left&&right){const grip=between(left,right,.5),center=chest?between(grip,chest,.18):grip,axis=normal(left,right),a=center.map((value,index)=>value-axis[index]*.155),b=center.map((value,index)=>value+axis[index]*.175);return{center,a,b,hand:'both'}}
+  if(this.fieldMotion&&left&&right&&((p.role==='QB'&&p.throwT>0)||p.scoreSalute)){
+   const salute=p.scoreSalute,hand=salute&&p.actionSide>0?left:right;
+   const lift=salute?smooth((p.actionT||0)/.27):0;
+   const center=salute?[hand[0]-p.actionSide*.09*(1-lift)*Math.cos(p.heading),hand[1]+.018+.062*lift,
+    hand[2]+p.actionSide*.09*(1-lift)*Math.sin(p.heading)]:between(between(left,right,.5),hand,smooth(p.throwT/.22));
+   const axis=salute?[0,1,0]:[Math.sin(p.heading),0,Math.cos(p.heading)];
+   return {center,a:center.map((v,i)=>v-axis[i]*.16),b:center.map((v,i)=>v+axis[i]*.16),hand:hand===left?'left':'right'};
+  }
+  if(p.scoreDive&&left&&right&&!p.highPoint?.reach){
+   const side=p.actionSide||1,inside=side>0?left:right,grip=between(left,right,.5);
+   // While the free hand posts, the ball remains in the other arm.
+   const roll=p.scoreRecovering?1:smooth((p.actionT-.29)/.45);
+   const center=between(grip,inside,.48*roll);
+   center[1]=Math.max(.165,center[1]+.018*roll);
+   const across=[Math.cos(p.heading),0,-Math.sin(p.heading)];
+   const axis=normal([0,0,0],between(normal(right,left),across,roll));
+   const a=center.map((v,i)=>v-axis[i]*.155),b=center.map((v,i)=>v+axis[i]*.175);
+   return {center,a,b,hand:roll>=.98?(side>0?'left':'right'):'both'};
+  }
+  if((p.highPoint?.reach>0||p.role==='QB'&&['pre','pass','handoff'].includes(phase))&&left&&right){const grip=between(left,right,.5),center=chest?between(grip,chest,p.highPoint?.reach>0?.04:.18):grip,axis=normal(left,right),a=center.map((value,index)=>value-axis[index]*.155),b=center.map((value,index)=>value+axis[index]*.175);return{center,a,b,hand:'both'}}
   const carryRight=(p.index+p.team)%2===1,handMatrix=(carryRight?hands.right:hands.left)||(carryRight?hands.left:hands.right),forearmMatrix=(carryRight?hands.rightForearm:hands.leftForearm)||(carryRight?hands.leftForearm:hands.rightForearm);if(!handMatrix)return null;
   const hand=worldPoint(handMatrix),elbow=forearmMatrix?worldPoint(forearmMatrix):null,axis=elbow?normal(elbow,hand):normal(worldPoint(handMatrix,[0,0,-.2]),worldPoint(handMatrix,[0,0,.2]));
   // The palm covers the front tip; the belly rests outside the forearm.
   // Project the outward rib-to-arm direction off the long axis so the ball
   // cannot intersect the bone even as the wrist rotates during a cut or hit.
-  const radial=p.fallen&&chest?hand.map((v,i)=>v-chest[i]):[0,1,0],dot=radial.reduce((n,v,i)=>n+v*axis[i],0),outward=radial.map((v,i)=>v-dot*axis[i]);
+  const brace=this.fieldMotion&&p.contactRole==='carrier'&&p.action!=='get-up'?smooth((p.actionT||0)/.27):1;
+  const radial=p.fallen&&chest?between([0,1,0],hand.map((v,i)=>v-chest[i]),brace):[0,1,0],dot=radial.reduce((n,v,i)=>n+v*axis[i],0),outward=radial.map((v,i)=>v-dot*axis[i]);
   let length=Math.hypot(...outward);if(length<.001){const fallback=Math.abs(axis[1])<.9?[0,1,0]:[1,0,0],d=fallback.reduce((n,v,i)=>n+v*axis[i],0);for(let i=0;i<3;i++)outward[i]=fallback[i]-d*axis[i];length=Math.hypot(...outward);}
   const center=hand.map((v,i)=>v-axis[i]*.125+outward[i]/length*.145),a=center.map((v,i)=>v-axis[i]*.155),b=center.map((v,i)=>v+axis[i]*.175);
   if(!center.every(Number.isFinite)||!a.every(Number.isFinite)||!b.every(Number.isFinite))return null;

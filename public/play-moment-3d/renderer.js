@@ -45,11 +45,15 @@ const vertex=`#version 300 es
 precision highp float;
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec2 uv;
 layout(location=3) in mat4 model;layout(location=7) in vec4 color;layout(location=8) in float shine;
-uniform mat4 vp;uniform mat4 lightVP;uniform vec3 eye;uniform highp int material;uniform float sceneTime;
+uniform mat4 vp;uniform mat4 lightVP;uniform vec3 eye;uniform highp int material;uniform float sceneTime;uniform float crowdCheer;
 out vec3 world;out vec3 normal;out vec3 local;out vec2 tex;out vec4 tint;out float gloss;out vec4 lightSpace;
 void main(){vec4 w=model*vec4(p,1.);
  if(material==6){vec3 forward=normalize(vec3(eye.x-model[3].x,0.,eye.z-model[3].z)),right=vec3(forward.z,0.,-forward.x);w=vec4(model[3].xyz+right*p.x*length(model[0].xyz)+vec3(0.,p.y*length(model[1].xyz),0.),1.);}
- if(material==6){float seed=dot(model[3].xz,vec2(1.71,3.19));w.x+=sin(sceneTime*1.15+seed)*.025*p.y*p.y;w.y+=sin(sceneTime*1.7+seed*2.)*.012*p.y;}
+ if(material==6){float seed=dot(model[3].xz,vec2(1.71,3.19));w.x+=sin(sceneTime*1.15+seed)*.025*p.y*p.y;w.y+=sin(sceneTime*1.7+seed*2.)*.012*p.y;
+  // React in staggered sections only in the stands. Keep feet at the seats.
+  float jump=max(0.,sin(sceneTime*7.6+seed+model[3].y*.43));
+  w.y+=crowdCheer*smoothstep(.4,1.3,model[3].y)*jump*.21*p.y;
+ }
  world=w.xyz;local=p;
  vec3 sq=vec3(dot(model[0].xyz,model[0].xyz),dot(model[1].xyz,model[1].xyz),dot(model[2].xyz,model[2].xyz));
  normal=normalize(mat3(model)*(n/max(sq,vec3(.00001))));tex=uv;tint=color;gloss=shine;lightSpace=lightVP*w;gl_Position=vp*w;}`;
@@ -81,7 +85,9 @@ void main(){
   float depth=smoothstep(28.,155.,distance(eye,world));
   vec3 crowd=pow(base.rgb,vec3(2.2));
   crowd=mix(crowd,vec3(dot(crowd,vec3(.2126,.7152,.0722))),.24);
-  crowd*=mix(.54,.30,depth);
+  float bank=.78+.22*cos(world.z*.42+world.y*.23)*cos(world.x*.30);
+  crowd*=mix(.88,.45,depth)*bank;
+  crowd=mix(crowd,vec3(.052,.064,.083),smoothstep(9.,58.,distance(eye,world))*.21);
   crowd=mix(crowd,vec3(.006,.012,.021),depth*.29);
   outputColor=vec4(pow(film(crowd),vec3(1./2.2)),1.);return;
  }
@@ -163,6 +169,14 @@ void main(){
  if(material==4){
   float paint=smoothstep(.20,.45,albedo.r);
   rgb*=mix(1.,1.08,paint);
+  // Blend strips cut in opposite directions with subtle wear along the hashes.
+  float mow=smoothstep(-.13,.13,sin(world.z*.6283185));
+  float wear=sin(world.x*1.8+sin(world.z*2.8))*.042+sin(world.z*3.3)*.032;
+  vec3 daylight=mix(vec3(.85,.63,.97),vec3(.94,.75,1.06),mow);
+  float closeGrain=1.-smoothstep(2.,13.,distance(eye,world));
+  float fine=hash(floor(world.xz*vec2(178.,123.)));
+  rgb*=mix(vec3(1.),daylight*(1.+wear+(fine-.5)*.38*closeGrain),grassMask);
+  rgb*=mix(.76,1.,lit);
   float grazing=pow(1.-max(dot(N,V),0.),3.);
   float dew=pow(max(dot(N,normalize(L1+V)),0.),30.);
   rgb+=vec3(.014,.025,.017)*(grazing*.42+dew*.30)*grassMask;
@@ -170,7 +184,7 @@ void main(){
  float groundFill=smoothstep(0.,.72,world.y);if(material>0&&material!=4)rgb*=mix(.68,1.,groundFill);
  // Grounded ambient occlusion gives feet, equipment and stadium seams weight.
  float contactAO=1.-(1.-smoothstep(.02,.52,world.y))*(1.-abs(N.y))*.22;rgb*=contactAO;
- float fog=smoothstep(50.,190.,distance(eye,world));rgb=mix(rgb,vec3(.016,.026,.046),fog*.70);
+ float fog=smoothstep(18.,95.,distance(eye,world));rgb=mix(rgb,vec3(.044,.059,.084),fog*.50);
  outputColor=vec4(pow(film(rgb*1.12),vec3(1./2.2)),base.a);
 }`;
 const skyVertex=`#version 300 es
@@ -205,7 +219,7 @@ export class Renderer{
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=true;showGameFailure(document,'graphics');});
   this.program=program(gl,vertex,fragment);this.depthProgram=program(gl,depthVertex,depthFragment);
   this.skyProgram=program(gl,skyVertex,skyFragment);this.skyVao=gl.createVertexArray();
-  this.uniforms=Object.fromEntries(['vp','eye','image','textured','unlit','lightVP','shadowMap','useShadow','shadowTexel','material','turfDetail','hasTurfDetail','sceneTime'].map(k=>[k,gl.getUniformLocation(this.program,k)]));
+  this.uniforms=Object.fromEntries(['vp','eye','image','textured','unlit','lightVP','shadowMap','useShadow','shadowTexel','material','turfDetail','hasTurfDetail','sceneTime','crowdCheer'].map(k=>[k,gl.getUniformLocation(this.program,k)]));
   this.reducedCrowdMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches||false;
   this.depthUniform=gl.getUniformLocation(this.depthProgram,'lightVP');
   this.shapes={crowdSprite:{v:[-.5,0,0,0,0,1,0,1,.5,0,0,0,0,1,1,1,.5,1,0,0,0,1,1,0,-.5,1,0,0,0,1,0,0],ix:[0,1,2,0,2,3]},crowd:spectatorBody(),crowdEnd:spectatorBody(),crowdHead:sphere(6,4),football:footballGeometry(),sphere:sphere(),helmet:sphere(28,18,true),cube:cube(),cylinder:cylinder(),plane:{v:[-.5,0,-.5,0,1,0,0,0,.5,0,-.5,0,1,0,1,0,.5,0,.5,0,1,0,1,1,-.5,0,.5,0,1,0,0,1],ix:[0,2,1,0,3,2]}};
@@ -247,7 +261,17 @@ export class Renderer{
   this.shadowBuffer=buffer;this.shadowTexture=texture;this.shadowSize=size;this.shadowAvailable=true;
  }
  resize(){const r=this.canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,GRAPHICS_TIERS[this.quality].dpr);this.width=Math.max(1,r.width);this.height=Math.max(1,r.height);const w=Math.max(1,Math.round(this.width*d)),h=Math.max(1,Math.round(this.height*d));if(this.canvas.width!==w)this.canvas.width=w;if(this.canvas.height!==h)this.canvas.height=h;this.gl.viewport(0,0,this.canvas.width,this.canvas.height)}
- camera(eye,target){this.eye=eye;this.target=target;this.vp=mul(projection(this.width/this.height,this.fov||50),view(eye,target))}
+ camera(eye,target){this.eye=eye;this.target=target;const lens=projection(this.width/this.height,this.fov||50);
+  this.vp=mul(lens,view(eye,target));
+  this.clipX=Math.hypot(1,lens[0]);this.clipY=Math.hypot(1,lens[5]);
+ }
+ // Conservative sphere test in clip space. Keep objects that straddle
+ // the camera or a screen edge, including the highest point of a leap.
+ inView(x,y,z,radius){
+  const m=this.vp,w=m[3]*x+m[7]*y+m[11]*z+m[15];
+  return w+radius>0&&Math.abs(m[0]*x+m[4]*y+m[8]*z+m[12])<=w+radius*this.clipX&&
+   Math.abs(m[1]*x+m[5]*y+m[9]*z+m[13])<=w+radius*this.clipY;
+ }
  project(p){const m=this.vp,x=m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12],y=m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13],w=m[3]*p[0]+m[7]*p[1]+m[11]*p[2]+m[15];return{x:(x/w*.5+.5)*this.width,y:(.5-y/w*.5)*this.height,visible:w>0}}
  begin(){for(const b of this.batches.values())b.count=0;this.actorPass=false;this.overflows=0;this.shadowCasters.length=0;}
  lateBegin(){for(const b of this.batches.values())b.count=0;this.actorPass=false;this.overflows=0;}
@@ -292,7 +316,7 @@ export class Renderer{
   }
   gl.viewport(0,0,this.canvas.width,this.canvas.height);gl.depthMask(true);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.depthMask(false);gl.useProgram(this.skyProgram);gl.bindVertexArray(this.skyVao);gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);
-  gl.useProgram(this.program);gl.uniform1f(this.uniforms.sceneTime,this.reducedCrowdMotion?0:(this.sceneTime||0));gl.uniformMatrix4fv(this.uniforms.vp,false,this.vp);gl.uniformMatrix4fv(this.uniforms.lightVP,false,this.lightVP);gl.uniform3fv(this.uniforms.eye,this.eye);
+  gl.useProgram(this.program);gl.uniform1f(this.uniforms.sceneTime,this.reducedCrowdMotion?0:(this.sceneTime||0));gl.uniform1f(this.uniforms.crowdCheer,this.reducedCrowdMotion?0:(this.crowdCheer||0));gl.uniformMatrix4fv(this.uniforms.vp,false,this.vp);gl.uniformMatrix4fv(this.uniforms.lightVP,false,this.lightVP);gl.uniform3fv(this.uniforms.eye,this.eye);
   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.shadowAvailable?this.shadowTexture:this.neutralShadow);gl.uniform1i(this.uniforms.shadowMap,1);gl.uniform1i(this.uniforms.useShadow,this.shadowAvailable?1:0);gl.uniform1f(this.uniforms.shadowTexel,this.shadowSize?1/this.shadowSize:1);
   gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.textures.get('turf-detail')||this.neutralShadow);gl.uniform1i(this.uniforms.turfDetail,2);gl.uniform1i(this.uniforms.hasTurfDetail,this.textures.has('turf-detail')?1:0);
   this.drawCalls=1;
@@ -309,7 +333,7 @@ export class Renderer{
  drawLate(){
   if(this.lost)return;const gl=this.gl,active=[...this.batches.values()].filter(b=>b.count);if(!active.length)return;
   for(const b of active){gl.bindBuffer(gl.ARRAY_BUFFER,b.instances);gl.bufferSubData(gl.ARRAY_BUFFER,0,b.data.subarray(0,b.count*21));}
-  gl.viewport(0,0,this.canvas.width,this.canvas.height);gl.useProgram(this.program);gl.uniform1f(this.uniforms.sceneTime,this.reducedCrowdMotion?0:(this.sceneTime||0));gl.uniformMatrix4fv(this.uniforms.vp,false,this.vp);gl.uniformMatrix4fv(this.uniforms.lightVP,false,this.lightVP);gl.uniform3fv(this.uniforms.eye,this.eye);
+  gl.viewport(0,0,this.canvas.width,this.canvas.height);gl.useProgram(this.program);gl.uniform1f(this.uniforms.sceneTime,this.reducedCrowdMotion?0:(this.sceneTime||0));gl.uniform1f(this.uniforms.crowdCheer,this.reducedCrowdMotion?0:(this.crowdCheer||0));gl.uniformMatrix4fv(this.uniforms.vp,false,this.vp);gl.uniformMatrix4fv(this.uniforms.lightVP,false,this.lightVP);gl.uniform3fv(this.uniforms.eye,this.eye);
   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.shadowAvailable?this.shadowTexture:this.neutralShadow);gl.uniform1i(this.uniforms.shadowMap,1);gl.uniform1i(this.uniforms.useShadow,this.shadowAvailable?1:0);gl.uniform1f(this.uniforms.shadowTexel,this.shadowSize?1/this.shadowSize:1);
   active.sort((a,b)=>Number(a.blend)-Number(b.blend));for(const b of active){if(b.blend){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,b.texture.endsWith('-glow')?gl.ONE:gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false)}else{gl.disable(gl.BLEND);gl.depthMask(true)}gl.bindVertexArray(b.vao);gl.uniform1i(this.uniforms.textured,b.texture?1:0);gl.uniform1i(this.uniforms.unlit,b.unlit?1:0);gl.uniform1i(this.uniforms.material,b.material);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,b.texture?this.textures.get(b.texture):this.neutralShadow);gl.uniform1i(this.uniforms.image,0);gl.drawElementsInstanced(gl.TRIANGLES,b.indices,gl.UNSIGNED_SHORT,0,b.count);this.drawCalls++;}
   gl.depthMask(true);gl.disable(gl.BLEND);gl.bindVertexArray(null);

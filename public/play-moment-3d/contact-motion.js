@@ -1,7 +1,12 @@
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 
-const CONTACT_FALL_TIMING={wrap:[.34,.46,.94],'drag-down':[.42,.58,.98],'low-wrap':[.20,.43,.94],'shoulder-hit':[.26,.36,.92],gang:[.34,.48,.96],dive:[.12,.30,.92],'big-hit':[.22,.30,.92]};
+// [defender start, carrier start, settle]. In a driving hit the carrier
+// gives way first. A diving or low tackle has the defender on the turf first.
+const CONTACT_FALL_TIMING={
+ wrap:[.46,.34,.94],'drag-down':[.56,.42,.98],'low-wrap':[.20,.43,.94],
+ 'shoulder-hit':[.39,.26,.92],gang:[.34,.48,.96],dive:[.12,.30,.92],'big-hit':[.36,.22,.92]
+};
 
 // Reach and establish contact before taking either athlete off his feet.
 export function contactFallProgress(p){

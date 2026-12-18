@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';import {parseGLB} from '../public/play-moment-3d/meshy-athlete.js';import {MeshyAthletes} from '../public/play-moment-3d/reference-athlete.js';import {mul} from '../public/play-moment-3d/renderer.js';
+import {readFileSync} from 'node:fs';import {parseGLB} from '../public/play-moment-3d/meshy-athlete.js';import {MeshyAthletes} from '../public/play-moment-3d/reference-athlete.js';import {mul,point} from '../public/play-moment-3d/renderer.js';
 const f=readFileSync('public/play-moment-3d/assets/reference-helmeted-athlete-v1.glb'),{json,accessor}=parseGLB(f.buffer.slice(f.byteOffset,f.byteOffset+f.byteLength));const rig=Object.create(MeshyAthletes.prototype);rig.parents=new Int16Array(json.nodes.length).fill(-1);json.nodes.forEach((n,i)=>(n.children||[]).forEach(c=>rig.parents[c]=i));rig.namedNodes=Object.fromEntries(json.nodes.map((n,i)=>[n.name,i]));rig.base=json.nodes.map(n=>({t:n.translation||[0,0,0],r:n.rotation||[0,0,0,1],s:n.scale||[1,1,1]}));const skin=json.skins[0];rig.joints=skin.joints;rig.inverseBind=accessor(skin.inverseBindMatrices);for(const k of ['poseStates','handTransforms','supports','frameModels'])rig[k]=new Map();rig.renderer={shadowAvailable:false};rig.ready=true;rig.clips=json.animations.map(a=>{let duration=0;const channels=a.channels.map(c=>{const s=a.samplers[c.sampler],times=accessor(s.input);duration=Math.max(duration,times.at(-1));return{node:c.target.node,path:c.target.path,times,values:accessor(s.output),size:c.target.path==='rotation'?4:3}});return {duration,channels}});
 
 const report=[];
@@ -64,3 +64,67 @@ for(const variant of ['wrap','drag-down','low-wrap'])for(const role of ['carrier
  assert(travel>.10,variant+' '+role+' must articulate a contact step');driveReport.push({variant,role,travel});
 }
 console.log(JSON.stringify({driveReport}));
+
+// Sample both planted feet on the shipped rig. Count travel on the field
+// plane inside the two loaded parts of the stride, excluding heel/toe roll.
+function testStride(enabled,turn){
+ rig.fieldMotion=enabled;
+ rig.poseStates.clear();rig.supports.clear();
+ const p={index:6,role:'RB',team:0,hasBall:true,heading:0,x:0,z:0,vz:8,vx:0,moving:true,
+  motion:{speed:8,turn,bank:.06*turn}};
+ let previous,slide=0,samples=0;
+ for(let i=0;i<=144;i++){
+  p.motion.stridePhase=i/144;
+  p.heading=i*turn/375;
+  p.vx=8*Math.sin(p.heading);p.vz=8*Math.cos(p.heading);
+  if(i){p.x+=p.vx*3.0685/(144*8);p.z+=p.vz*3.0685/(144*8)}
+  rig.queueShadows([p],'run',i/375);
+  const model=rig.modelFor(p);
+  const feet=rig.supports.get(6).slice(0,2).map(s=>point(model,s.point));
+  const foot=i>=49&&i<=69?0:i>=116&&i<=136?1:-1;
+  if(foot>=0){
+   const gap=Math.hypot(feet[foot][0]-previous[foot][0],feet[foot][2]-previous[foot][2]);
+   assert(gap<.07,'Foot jumped between samples');slide+=gap;samples++;
+  }
+  previous=feet;
+ }
+ assert.equal(samples,42);return slide;
+}
+for(const turn of [0,-2,2]){
+ const original=testStride(false,turn),planted=testStride(true,turn);
+ console.log(JSON.stringify({turn,original,planted,reduction:1-planted/original}));
+ assert(planted<original*(turn?.90:.60),'Support correction must reduce horizontal drift');
+}
+
+// At the whistle, ease into the brace instead of changing the ball's hand
+// position in a single frame. Exercise both carry arms and celebration sides.
+rig.fieldMotion=true;
+for(const side of [-1,1]){
+ const p={index:side>0?6:7,team:0,role:'RB',heading:0,x:0,z:0,vx:0,vz:7,
+  hasBall:true,action:null,moving:true,distance:4,motion:{speed:7,stridePhase:.37,turn:0}};
+ const sample=(t,phase='dead')=>{
+  rig.queueShadows([p],phase,t);
+  const b=rig.ballAnchor(p,phase);
+  assert(b.center.every(Number.isFinite));
+  assert(Math.min(b.a[1],b.b[1])>.115,'Ball buried during contact');
+  return b.center;
+ };
+ const jump=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+ const run=sample(0,'run');
+ Object.assign(p,{contactRole:'carrier',contactVariant:'dive',fallen:true,action:'dive',
+  actionSide:side,actionT:0,contactStartHeading:0,fallHeading:0,vz:0,moving:false});
+ const hit=sample(1/60);
+ let prior=hit,peak=0;
+ for(let i=1;i<=54;i++){
+  p.actionT=i/54;
+  const next=sample((i+1)/60);
+  peak=Math.max(peak,jump(next,prior));prior=next;
+ }
+ Object.assign(p,{scoreDive:true,scoreRecovering:true,actionT:0,contactRole:'carrier'});
+ for(let i=0;i<12;i++)prior=sample(1+i/60);
+ Object.assign(p,{fallen:false,action:'celebrate',scoreSalute:true,contactRole:null,
+  contactVariant:null,scoreDive:false,scoreRecovering:false});
+ const raised=sample(1.2);
+ console.log(JSON.stringify({side,hit:jump(run,hit),peak,raise:jump(prior,raised)}));
+ assert(jump(run,hit)<.14&&peak<.23&&jump(prior,raised)<.14,'Grip must follow the motion through each transition');
+}

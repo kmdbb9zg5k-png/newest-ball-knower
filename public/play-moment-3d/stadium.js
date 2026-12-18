@@ -236,13 +236,39 @@ export function makeStadium(r){
  // Break up rows with small seat gaps and avoid repeating the same face nearby.
  // These groups also account for alternate atlas poses of the same spectator.
  const identities=[0,1,2,3,4,5,1,6,1,0,7,1,2,3,5,4],recent=[];
- for(let i=fans.length-1;i>=0;i--)if(random()<.055)fans.splice(i,1);
+ for(let i=fans.length-1;i>=0;i--)if(random()<.016)fans.splice(i,1);
  for(const fan of fans){
   let cell=Math.floor(random()*16);for(let tries=0;tries<32&&recent.includes(identities[cell]);tries++)cell=Math.floor(random()*16);
   recent.push(identities[cell]);if(recent.length>4)recent.shift();
   fan[0]+=(random()-.5)*.22;fan[2]+=(random()-.5)*.22;fan[1]+=(random()-.5)*.08;
-  fan[5]=cell+(random()>.5?.25:0);fan[6]*=.84+random()*.25;fan[3]*=.88+random()*.22;
+  fan[5]=cell+(random()>.5?.25:0);fan[6]*=.84+random()*.25;fan[3]*=1.08+random()*.21;
   fan[4]*=random()<.24?.83:.91+random()*.18;fan[7]=random();
+ }
+ // Stagger the spectators in the second rank so gaps don't repeat down an aisle.
+ const seats=fans.length;
+ for(let i=0;i<seats;i++){
+  const [x,y,z,w,h,cell,shade,warm]=fans[i];
+  if(i%5===0)continue;
+  const end=z<0||z>120;
+  fans.push([x+(end?.43:Math.sign(x)*.30),y+.24,z+(end?Math.sign(z-60)*.29:.52),
+   w*.96,h*.98,(Math.floor(cell)+7)%16+.25,shade*.85,1-warm]);
+ }
+ // Upper deck above the concourse. The same atlas supplies all rows.
+ for(const end of [-1,1]){
+  for(let row=0;row<9;row++){
+   const z=60+end*(84+row*.88),y=16.2+row*.74;
+   add('cube',pose(0,y-.33,z,89,.72,1.06),C('#122733'));
+   for(let seat=0;seat<110;seat++){
+    if(seat%27===0||seat%27===1)continue;
+    fans.push([-43+seat*.79+(row%2)*.32,y,z,1.62,1.83,Math.floor(random()*16),.78+random()*.45,random()]);
+   }
+  }
+  // Camera crews and substitutes outside the end line keep the tunnel mouth clear.
+  for(let i=-17;i<=17;i++){
+   if(Math.abs(i)<4||random()<.14)continue;
+   staffSprites.push([i*1.43+random()*.38,0,60+end*(62.3+random()*1.5),1.90+random()*.2,
+     12+Math.floor(random()*4),.9,.9]);
+  }
  }
  // A sideline has small groups of players and coaches, not one evenly spaced row.
  const previousStaff=new Map();
@@ -285,8 +311,17 @@ export function makeStadium(r){
  }
  for(const x of[-26.4,26.4])for(const z of[10,110])add('cube',pose(x,.25,z,.20,.50,.20),C('#ef7943'));
  installNightStadium(r,(...part)=>{const goal=part[0]==='cylinder'&&part[1][12]===0&&goalParts.find(g=>g.z===part[1][14]);if(goal)goal.parts.push(part);else add(...part);});
+ // Cache the seat transforms and tints. A packed bowl used to refill the
+ // instance buffer with spectators behind the lens every frame.
+ const audience=fans.map(([x,y,z,w,h,cell,shade,warm])=>({
+  transform:pose(x,y,z,w,h,1),cell,
+  tint:[shade*(.92+warm*.13),shade*(.96+warm*.04),shade*(1.06-warm*.14),1]
+ }));
  return{draw(){for(const {z,parts}of goalParts){const foreground=z===3?r.eye[2]<z&&r.target[2]>z:r.eye[2]>z&&r.target[2]<z;if(!foreground)for(const p of parts)r.add(...p);}for(const p of staticParts)r.add(...p);if(!art.crowd)for(const p of crowdFallback)r.add(...p);
-  if(art.crowd)for(const [x,y,z,w,h,cell,shade,warm]of fans)r.add('crowdSprite',pose(x,y,z,w,h,1),[shade*(.92+warm*.13),shade*(.96+warm*.04),shade*(1.06-warm*.14),1],'crowd-atlas',false,cell,6);
+  if(art.crowd)for(const {transform:m,cell,tint}of audience){
+   if(r.inView&&!r.inView(m[12],m[13]+.95,m[14],1.85))continue;
+   r.add('crowdSprite',m,tint,'crowd-atlas',false,cell,6);
+  }
   if(art.sideline)for(const [x,y,z,h,cell,width,shade]of staffSprites){r.add('crowdSprite',pose(x,y,z,h*width,h,1),[shade,shade,shade,1],'sideline-atlas',false,cell,6);r.add('plane',pose(x,.016,z,.7,1,.55),[1,1,1,.42],'shadow',true)}else for(const p of staffFallback)r.add(...p);
   for(const pos of lamps){r.glow(pos,9,[.69,.82,1,.25]);r.glow(pos,2.25,[1,.97,.87,.61]);}},parts:staticParts.length};
 }
