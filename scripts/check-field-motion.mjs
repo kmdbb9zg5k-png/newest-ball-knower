@@ -103,7 +103,7 @@ assert.equal(lens.begin(800,400),false);
 assert(restored);
 assert.equal(lens.begin(800,400),false);
 assert.equal(attempts,1);
-for(const kind of ['cleat','cut','whistle','snap','throw','catch','glance','hit','land','touchdown']){
+for(const kind of ['cleat','cut','whistle','snap','throw','catch','glance','hit','land','touchdown','chains','breakaway']){
  const samples=fieldSamples(kind,24000);
  assert(samples.every(v=>Number.isFinite(v)&&Math.abs(v)<1));
  assert(samples.some(v=>Math.abs(v)>.04));
@@ -112,5 +112,5 @@ for(const kind of ['cleat','cut','whistle','snap','throw','catch','glance','hit'
  assert.equal(played.at(-2),played.at(-1));
  assert.deepEqual(staged.at(-1),samples);
 }
-assert.equal(staged.length,10);
+assert.equal(staged.length,12);
 console.log('PASS directional skills, tackle paths and timing, foot release, reach, score recovery, camera edges and audio');

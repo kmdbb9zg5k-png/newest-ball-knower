@@ -194,3 +194,47 @@ for(const side of [-1,1]){
 const headOn=x=>wrapTargets({x,z:1,actionT:.5,contactStartHeading:Math.PI},{heading:0},[0,1.3,0],[0,.9,0]);
 assert(Math.hypot(...headOn(.001)[0].map((v,i)=>v-headOn(-.001)[0][i]))<.01,'No arm swap across head-on contact');
 console.log('PASS paired block drives, moving pad contact and directional high/low wraps');
+
+// The rib joint alone cannot tell whether the pads are floating. Skin the
+// actual shoulder vertices in the landed pose on either side of the runner.
+const pads=new Set(['LeftShoulder','RightShoulder','LeftArm','RightArm']
+ .map(name=>rig.joints.indexOf(rig.namedNodes['mixamorig:'+name])));
+const padVertices=[];
+for(let i=0;i<positions.length/3;i++){
+ if([0,1,2,3].some(k=>pads.has(jointIndices[4*i+k])&&weights[4*i+k]>.5))padVertices.push(i);
+}
+assert(padVertices.length>100);
+function lowestPad(p){
+ const m=rig.modelFor(p),bones=rig.frameBones.get(p.index);
+ let low=Infinity;
+ for(const i of padVertices){
+  let y=m[13];
+  for(let k=0;k<4;k++){
+   const o=jointIndices[4*i+k]*16,w=weights[4*i+k];
+   for(let a=0;a<3;a++)y+=m[1+4*a]*w*(bones[o+a]*positions[3*i]+bones[o+a+4]*positions[3*i+1]+bones[o+a+8]*positions[3*i+2]+bones[o+a+12]);
+  }
+  low=Math.min(low,y);
+ }
+ return low;
+}
+for(const variant of ['wrap','drag-down','low-wrap','shoulder-hit','dive','gang','big-hit'])for(const side of [-1,1]){
+ const runner={index:side>0?6:7,role:'RB',team:0,x:0,z:0,heading:0,fallHeading:0,
+  fallen:true,hasBall:true,action:'wrap',contactRole:'carrier',contactVariant:variant,actionT:1,actionSide:side};
+ const defender={...runner,index:16,role:'LB',team:1,x:-.6*side,z:-.12,hasBall:false,
+  contactRole:'tackler',contactWith:runner.index,contactTarget:[0,.33,.8],actionSide:-side};
+ function landing(previousHeight){
+  rig.poseStates.clear();
+  rig.supports.set(16,[{point:[0,previousHeight,0],radius:.07}]);
+  rig.queueShadows([defender,runner],'dead',1);
+  const model=rig.modelFor(defender),h=rig.handTransforms.get(16);
+  return ['left','right'].flatMap(k=>[...mul(model,h[k])].slice(12,15));
+ }
+ const fresh=landing(.07),seek=landing(.34);
+ assert(fresh.every((x,i)=>Math.abs(x-seek[i])<.001),'Wrap changed when seeking to '+variant);
+ const low=lowestPad(runner);
+ assert(low>-.025&&low<.07,variant+' carrier pad height '+low);
+ assert(lowestPad(defender)<.13,variant+' defender still upright at the whistle');
+ const ball=rig.ballAnchor(runner,'dead');
+ assert(Math.min(ball.a[1],ball.b[1])>.145,'Ball clips the field during '+variant);
+}
+console.log('PASS both pad landings and repeatable hand placement on direct replay seeks');

@@ -6,13 +6,15 @@ import {gameAthleteScale} from './game-athlete.js';
 import {sanitizeGameGear,gearColor} from './game-gear.js';
 import {playerPresence,lineStance} from './player-presence.js?v=field-cadence-1';
 // Full-game reference body with skinned team materials and distance-matched motion.
-import {contactFallProgress,contactFacing,contactBodyPose,contactFinishPose,contactFootTarget,blockLeverage,wrapTargets} from './contact-motion.js?v=tackle-drive-61';
+import {contactFallProgress,contactFacing,contactBodyPose,contactFinishPose,contactFootTarget,blockLeverage,wrapTargets,contactFollowThrough} from './contact-motion.js?v=pad-landing-1';
 import {polishPaintedShell,refineAthleteSurface,shapeReferenceFootballPlayer} from './athlete-surface.js?v=painted-shell-1';
 import {referenceGarmentRegions,referenceRunPhase,referenceGearRegions,referenceBodySmoothing,shapeReferenceRoster,formationBuild,footballBuildOffsets} from './reference-appearance.js?v=field-builds-2';
 import {jerseyIdentityKey} from './jersey-identity.js?v=teams-1';
 import{identity,mul,translate,scale,rx,ry,rz}from'./renderer.js?v=football-foundation-44';
 
 // Helmeted reference body: saved Sentinel equipment shares the original head bone.
+const bodySupports=[['LeftFoot',.07],['RightFoot',.07],['LeftLeg',.10],['RightLeg',.10],['Hips',.16],['Spine2',.18],['Head',.17]];
+const landingSupports=[...bodySupports,['LeftForeArm',.07],['RightForeArm',.07]];
 const ASSET='/play-moment-3d/assets/reference-helmeted-athlete-v1.glb';
 const MAX_BONES=32;
 const COMPONENTS={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16};
@@ -306,8 +308,13 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
   float shoulder=smoothstep(.17,.214,abs(bindPosition.x))*smoothstep(1.12,1.21,bindPosition.y);
   float cuff=smoothstep(1.229,1.241,bindPosition.y)*(1.-smoothstep(1.437,1.47,bindPosition.y));
   jersey=mix(jersey,cuff,shoulder*(1.-equipment));
-  float leg=smoothstep(.01,.15,pants);
-  pants=mix(pants,1.-smoothstep(.919,.931,bindPosition.y),leg*smoothstep(.76,.84,bindPosition.y));
+  // The hip weights taper before the torso starts. Close the gap with a
+  // single fabric boundary, leaving the wrists passing beside it untouched.
+  float hip=smoothstep(.81,.87,bindPosition.y)*(1.-smoothstep(.998,1.055,bindPosition.y));
+  hip*=1.-smoothstep(.03,.38,max(gearSkin.x,gearSkin.y));
+  float tuck=smoothstep(.951,.963,bindPosition.y);
+  pants=mix(pants,1.-tuck,hip);
+  jersey=mix(jersey,tuck,hip);
   cloth=max(jersey,pants);
  }
  vec3 jerseyColor=mix(mix(vec3(.065,.105,.18),vec3(.88,.90,.89),rival),kitColor,customKit);
@@ -355,6 +362,7 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
  float neck=enhancedUniformMaterials?1.421-.068*smoothstep(.023,.086,bindPosition.z)*(1.-smoothstep(0.,.10,abs(bindPosition.x))):1.415;
  float collar=(1.-smoothstep(.006,.014,abs(bindPosition.y-neck)))*(1.-smoothstep(.075,.115,abs(bindPosition.x)))*jersey;
  albedo=mix(albedo,pow(trim*.65,vec3(2.2)),collar*.8);
+ float foldHeight=0.;
  if(enhancedUniformMaterials){
   // Follow the shoulder cap over the pads. Keep the pigment on fabric and
   // feather both edges as the secondary piping recedes below one pixel.
@@ -371,17 +379,49 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
   albedo=mix(albedo,thread,band*panel*.96);
   albedo=mix(albedo,mix(vec3(.81),thread,.28),piping*panel*.88);
   // A fitted waist with a narrow ribbed belt and contrasting keeper loops.
-  float waist=abs(bindPosition.y-(authoredRunner?.955:.919));
+  float waist=abs(bindPosition.y-(authoredRunner?.955:.957));
   float belt=(1.-smoothstep(.013,.018,waist))*cloth;
   float keeper=1.-smoothstep(.008,.015,abs(width-.092));
   vec3 webbing=mix(vec3(.009,.011,.017),thread,.018);
   albedo=mix(albedo,mix(webbing,pow(pantsColor,vec3(2.2))*.71,keeper),belt);
   albedo*=1.-.26*cloth*(1.-smoothstep(.022,.064,waist));
+  if(!authoredRunner){
+   // A raised back yoke meets the sleeve piping above the printed digits.
+   // Its seam and the fitted cuff are cut in bind space so they deform with
+   // the pads. Suppress thread detail as it falls below one screen pixel.
+   float y=bindPosition.y;
+   float slope=fwidth(y),visible=1.-smoothstep(.009,.026,slope);
+   float edge=clamp(slope*.5,.001,.009);
+   float shoulder=y-1.326-.29*max(width-.109,0.);
+   float yoke=jersey*(1.-smoothstep(.178,.211,width))*smoothstep(.038,.09,abs(bindPosition.z));
+   float panelEdge=1.-smoothstep(.002,.004+edge,abs(shoulder));
+   float highlight=1.-smoothstep(.001,.004+edge,abs(shoulder-.007));
+   albedo*=1.+yoke*(.10*smoothstep(-edge,edge,shoulder)+visible*(.17*highlight-.33*panelEdge));
+   float sleeveEdge=jersey*smoothstep(.195,.224,width)*(1.-smoothstep(.012,.017+edge,abs(y-1.258)));
+   albedo=mix(albedo,mix(pow(jerseyColor,vec3(2.2))*.33,thread,.78),sleeveEdge*.91);
+   // Folds bunch where cloth enters the belt and radiate from the ribs.
+   // Vary their angle with panel position rather than darkening the numbers.
+   float lower=(1.-smoothstep(.99,1.115,y))*smoothstep(.967,.998,y);
+   float sidePull=smoothstep(.085,.158,width)*(1.-smoothstep(.176,.218,width))*
+      smoothstep(1.025,1.13,y)*(1.-smoothstep(1.16,1.28,y));
+   float tension=(lower+sidePull*.76)*jersey*visible;
+   float line=y+.19*width+.022*sin(20.*bindPosition.x+bindPosition.z*14.);
+   float ridge=.5+.5*sin(93.*line+3.*playerSeed);
+   float crease=ridge*ridge;
+   foldHeight=tension*.0019*crease+yoke*visible*.00065*highlight;
+   albedo*=1.-.24*tension*crease;
+  }
  }
  // Ink is shaded on the jersey's own triangles before skeletal deformation.
  // It shares the exact torso surface and cannot float or cut through it.
  float face=bindNormal.z>=0.?1.:-1.;
  vec2 numberUV=vec2(bindPosition.x*face/.31+.5,(1.245-bindPosition.y)/.42+.5);
+ // Give the surname room between the helmet and the top of the numbers.
+ // Use the same atlas lookup and never project a name onto a sleeve.
+ if(enhancedUniformMaterials&&!authoredRunner&&face<0.){
+  float name=smoothstep(1.307,1.348,bindPosition.y);
+  numberUV=vec2(-bindPosition.x/mix(.316,.364,name)+.5,(1.219-bindPosition.y)/.433+.5);
+ }
  float faceWeight=smoothstep(.35,.70,abs(bindNormal.z));
  // Put the same live digits on the outward-facing shoulder cap, with no
  // extra draw or texture lookup. Reserve the surname for the back.
@@ -506,6 +546,10 @@ void main(){vec4 sampleColor=authoredRunner?vec4(.22,.22,.22,1.):texture(baseMap
   vec3 mapped=texture(normalMap,uv).xyz*2.-1.;
   mapped.xy*=mix(mix(mix(.55,.16,skinArm),softenRoster?.18:.22,cloth),enhancedUniformMaterials?.035:.18,equipment);
   N=normalize(mat3(T,B,N)*mapped);
+  if(enhancedUniformMaterials){
+   vec3 folded=runnerMaterialNormal(N,foldHeight,world);
+   N=normalize(mix(N,folded,.73*jersey*(1.-ink.a*printMask)));
+  }
  }
  vec3 V=normalize(eye-world),L0=normalize(vec3(-.48,.82,-.31)),L1=normalize(vec3(.62,.69,.38)),L2=normalize(vec3(-.20,.72,.65));float d0=max(dot(N,L0),0.),d1=max(dot(N,L1),0.),d2=max(dot(N,L2),0.);float occ=bankOcclusion(d0);
  d0*=1.-occ*.55;
@@ -782,6 +826,7 @@ export class MeshyAthletes{
   this.rotate(locals,'mixamorig:Spine2',0,0,1,side*.12*Math.sin(t*Math.PI));
   this.rotate(locals,'mixamorig:Head',1,0,0,-.12*fall);
   const rise=p.scoreRise||0;
+  const impact=this.fieldMotion&&!p.scoreDive&&contactFollowThrough(p,fall,recover?.brace);
   if(this.fieldMotion){
    // The defender drives through one shoulder while the ball carrier folds
    // away. Load the outside leg, then release it as the hip reaches the grass.
@@ -809,10 +854,18 @@ export class MeshyAthletes{
     this.rotate(locals,'mixamorig:Spine2',0,1,0,-side*.22*Math.sin(Math.PI*rise));
    }
   }
+  if(impact){
+   this.rotate(locals,'mixamorig:Spine',1,0,0,impact.pitch);
+   this.rotate(locals,'mixamorig:Spine',0,0,1,impact.roll);
+  }
   for(const name of ['Left','Right']){
    const sign=name==='Left'?1:-1,hipName=name+'UpLeg',kneeName=name+'Leg',footName=name+'Foot';
    const hip=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:'+hipName]));
    const target=recover?recover.foot(sign,finish.footBack+.35):contactFootTarget(p,sign);
+   if(impact&&sign!==side){
+    target[1]+=impact.trail;
+    target[2]+=.34*impact.trail;
+   }
    if(p.scoreDive){
     // Trail the toes during flight. On recovery the lead knee comes under
     // the chest first so the player can push up instead of reversing the dive.
@@ -851,6 +904,15 @@ export class MeshyAthletes{
  }
  interactionArms(locals,p){
   if(p.contactRole==='tackler'&&p.contactHands){
+   if(this.fieldMotion&&p.fallen){
+    // A replay can seek directly from running to the landed pose. Convert
+    // the runner's pad targets with this frame's support height. The elbows
+    // only join the support set once the arms have their new positions.
+    this.supports.set(p.index,bodySupports.map(([name,radius])=>({
+     point:pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:'+name])),radius
+    })));
+    this.frameModels.delete(p.index);
+   }
    const targets=p.contactHands.map(point=>this.actorPoint(p,point)).sort((a,b)=>b[0]-a[0]);
    const ground=smooth((contactFallProgress(p)-.35)/.50);
    this.reachArm(locals,'Left',targets[0],ground);this.reachArm(locals,'Right',targets[1],ground);
@@ -896,11 +958,17 @@ export class MeshyAthletes{
     chest[1]+.045+.62*raise,chest[2]+.295+.045*lift-.25*raise]);
   }else if(p.highPoint?.reach>0){
    // Meet the lob above the inside shoulder and pull it to the chest.
-   const {side,reach}=p.highPoint;
+   const {side,reach,deep,securing}=p.highPoint;
    const chest=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:Spine2']));
-   const center=[chest[0]+side*.18*reach,chest[1]+.05+.63*reach,chest[2]+.31-.16*reach];
+   const center=deep?[chest[0]+side*.33*reach,chest[1]+.045+.235*reach,chest[2]+.31-.19*reach]
+    :[chest[0]+side*.18*reach,chest[1]+.05+.63*reach,chest[2]+.31-.16*reach];
    for(const arm of ['Left','Right']){
-    this.reachArm(locals,arm,[center[0]+(arm==='Left'?.091:-.091),center[1],center[2]]);
+    const sign=arm==='Left'?1:-1;
+    const palm=[center[0]+sign*.091,center[1]+(deep?sign*side*.053:0),center[2]];
+    if(deep&&!securing&&reach<.75){
+     const free=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:'+arm+'Hand']));
+     this.reachArm(locals,arm,lerpArray(free,palm,smooth(reach/.75)));
+    }else this.reachArm(locals,arm,palm);
    }
   }else if(p.scoreDive){
    // Secure the catch against the chest, roll onto the outside shoulder,
@@ -1169,10 +1237,10 @@ export class MeshyAthletes{
    this.rotate(locals,'mixamorig:Head',1,0,0,-pitch);
   }
   if(p.highPoint){
-   const {turn,side}=p.highPoint;
-   this.rotate(locals,'mixamorig:Spine2',0,1,0,side*turn*.61);
+   const {turn,side,deep}=p.highPoint;
+   this.rotate(locals,'mixamorig:Spine2',0,1,0,side*turn*(deep?.83:.61));
    this.rotate(locals,'mixamorig:Head',0,1,0,side*turn*.91);
-   this.rotate(locals,'mixamorig:Head',1,0,0,-.37*turn);
+   this.rotate(locals,'mixamorig:Head',1,0,0,-(deep?.17:.37)*turn);
   }
   if(p.catchT>0){
    const catchPulse=Math.sin(clamp(1-p.catchT/.45,0,1)*Math.PI),style=p.catchStyle||'rac';
@@ -1298,7 +1366,7 @@ export class MeshyAthletes{
   if(p.gameAthlete&&this.fieldCharacter){
    this.customPose={index:p.index,joint:name=>resolve(this.namedNodes['mixamorig:'+name])};
   }
-  const supportNames=p.fallen?[['LeftFoot',.07],['RightFoot',.07],['LeftLeg',.10],['RightLeg',.10],['Hips',.16],['Spine2',.18],['Head',.17],['LeftForeArm',.07],['RightForeArm',.07]]:[['LeftFoot',.065],['RightFoot',.065],['LeftToeBase',.04],['RightToeBase',.04]];this.supports.set(p.index,supportNames.map(([name,radius])=>({point:pointFromMatrix(resolve(this.namedNodes['mixamorig:'+name])),radius})));
+  const supportNames=p.fallen?landingSupports:[['LeftFoot',.065],['RightFoot',.065],['LeftToeBase',.04],['RightToeBase',.04]];this.supports.set(p.index,supportNames.map(([name,radius])=>({point:pointFromMatrix(resolve(this.namedNodes['mixamorig:'+name])),radius})));
   this.frameModels.delete(p.index);
   const bones=new Float32Array(this.joints.length*16);this.joints.forEach((joint,i)=>bones.set(mul(resolve(joint),this.inverseBind.subarray(i*16,i*16+16)),i*16));return bones;
  }
@@ -1306,7 +1374,7 @@ export class MeshyAthletes{
   const cached=this.frameModels.get(p.index);if(cached?.actor===p)return cached.model;
   const builds={OL:[1.14,1.025,1.09],DL:[1.12,1.035,1.10],QB:[1.015,.995,1.04],RB:[1.07,.976,1.06],WR:[.94,1.015,.94],TE:[1.07,1.045,1.05],LB:[1.075,1.025,1.06],DB:[.93,1,.94]},build=builds[p.role]||[1,1,1],variation=1+((p.index%5)-2)*.006;
   let lift=0,pitch=0,roll=0,yaw=0;if(p.action==='hurdle')lift=Math.sin((p.actionT||0)*Math.PI)*.68;if(p.action==='truck')pitch=.29*Math.sin((p.actionT||0)*Math.PI);if(!this.fieldMotion&&p.action==='juke')roll=-(p.actionSide||0)*.22*Math.sin((p.actionT||0)*Math.PI);if(p.action==='spin')yaw=(p.actionSide||1)*(this.fieldMotion?smooth(p.actionT||0):p.actionT||0)*Math.PI*2;
-  if(p.highPoint&&!p.scoreDive){
+  if(p.highPoint&&!p.highPoint.deep&&!p.scoreDive){
    const load=p.highPoint.reach;
    lift+=.115*load*load;
   }

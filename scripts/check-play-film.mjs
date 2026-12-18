@@ -116,6 +116,7 @@ const get=id=>{
 const control=installFilmControls(film,()=>true,()=>restores++,{getElementById:get,body:{classList:{add(){},remove(){}}}});
 control.refresh();
 assert.equal(get('lastPlay').hidden,false);
+assert.equal(get('scoreFilm').textContent,'LAST 12 S');
 get('lastPlay').onclick();assert.ok(control.active);
 control.step(.32);assert.ok(film.elapsed>0);
 get('filmPause').onclick();const paused=film.elapsed;control.step(1);assert.equal(film.elapsed,paused);
@@ -125,3 +126,36 @@ get('filmPause').onclick();control.step(.2);close(film.elapsed,2.5);
 control.close();assert.equal(restores,1);assert.ok(!control.active);
 film.reset();assert.ok(!film.ready);control.refresh();assert.equal(get('lastPlay').hidden,true);
 console.log('PASS bounded last-play capture, clock, angles, ownership, rewind, pause, speed, seek and exit');
+
+function pass(complete){
+ film.begin({name:'DEEP CROSS',line:35,chains:45});
+ for(let i=0;i<=300;i++){
+  const t=i/60;
+  const flight=t>=1.2&&t<1.85?{from:[0,1.8,28],to:[12,1.6,43],duration:.65,t:(t-1.2)/.65,target:6,arc:2}:null;
+  const caught=complete&&t>=1.85;
+  Object.assign(carrier,{x:12,z:43+8*(t-1.85),hasBall:caught});
+  qb.hasBall=t<1.2;
+  film.capture(t+50,caught?'run':flight?'flight':t<1.2?'pass':'dead',team,caught?carrier:qb,null,flight,null,[]);
+ }
+ film.seal(complete?75:0,complete?'TOUCHDOWN':'INCOMPLETE');
+}
+function broadcast(t){
+ film.seek(t);
+ const view=film.camera(film.frame(interpolatePresentation),'broadcast',contactFallProgress);
+ assert.ok([...view.eye,...view.target,view.fov].every(Number.isFinite),'invalid replay at '+t);
+ return view;
+}
+pass(false);
+for(const t of [1.3,1.71,1.85,2.4])broadcast(t);
+pass(true);
+const cut=broadcast(1.32);
+for(const t of [0,.7,1.21,1.7,1.85,2.0,3.1,4.9])broadcast(t);
+assert.deepEqual(broadcast(1.32),cut);
+film.seek(1.85);film.advance(.1,0);close(film.elapsed,1.888);
+film.seek(1.85);film.advance(.1,1);close(film.elapsed,1.95);
+const director=installFilmControls(film,()=>true,()=>restores++,{getElementById:get,body:{classList:{add(){},remove(){}}}},true);
+director.refresh();assert.equal(get('scoreFilm').textContent,'FULL PLAY');
+get('scoreFilm').onclick();assert.ok(director.active);assert.equal(director.angle,'broadcast');
+get('filmAngle').onclick();assert.equal(director.angle,'sideline');
+get('filmClose').onclick();assert.equal(restores,2);assert.ok(!director.active);
+console.log('PASS broadcast cuts, missed and caught passes, auto slow motion, score replay and clipped return labels');

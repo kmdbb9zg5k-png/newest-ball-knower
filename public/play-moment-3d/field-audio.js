@@ -28,13 +28,17 @@ export function fieldSamples(kind,rate){
   }
   return out;
  }
- const crowd=kind==='touchdown',voice=tones[kind]||tones.snap;
+ // The lower bowl reacts as the carrier passes the sticks, then the
+ // stands join the breakaway. Shape a few distant voices within the roar.
+ const chain=kind==='chains',rush=kind==='breakaway';
+ const crowd=kind==='touchdown'||chain||rush,voice=tones[kind]||tones.snap;
  const [seconds,hz,body,click,brush]=voice;
  // Print the stands into each cached one-shot. Build from the snap to a
  // louder intake on the throw, then leave room for the touchdown or tackle.
  const tail=kind==='snap' ? 2.45 : kind==='throw' ? 1.22 : kind==='hit' ? .88 : 0;
  const level=kind==='snap' ? .015 : kind==='throw' ? .028 : .022;
- const samples=new Float32Array(Math.ceil((crowd?2.65:tail||seconds)*rate));
+ const cheer=chain?2.9:rush?3.6:2.65,levelCrowd=chain?.36:rush?.55:1;
+ const samples=new Float32Array(Math.ceil((crowd?cheer:tail||seconds)*rate));
  let bass=0,mid=0,air=0,phase=0;
  const cutoff=h=>1-Math.exp(-tau*h/rate);
  const low=cutoff(240),band=cutoff(crowd?1160:1650),high=cutoff(crowd?3150:4900);
@@ -42,9 +46,12 @@ export function fieldSamples(kind,rate){
   const n=noise(),t=i/rate;
   bass+=low*(n-bass);mid+=band*(n-mid);air+=high*(n-air);
   if(crowd){
-   const swell=Math.min(1,t/.21)*(1-Math.max(0,(t-1.03)/1.62))**2;
+   const swell=Math.min(1,t/(chain?.36:.21))*Math.min(1,(cheer-t)/(cheer*.55))**2;
    const roar=1+.12*Math.sin(t*8)+.06*Math.sin(t*23);
-   samples[i]=swell*roar*(bass*.23+(mid-bass)*.18+(air-mid)*.043);
+   const chant=.17*Math.sin(4.3*t)+.08*Math.sin(11*t);
+   const voices=(mid-bass)*(.17+.026*Math.sin(tau*355*t+chant))+
+    bass*(.24+.054*Math.sin(tau*505*t+.56*chant))+(air-mid)*.042;
+   samples[i]=swell*roar*voices*levelCrowd;
   }else if(t<seconds){
    const u=t/seconds,decay=(1-u)**2;
    phase+=tau*hz*(.68+.76*(1-u)**6)/rate;

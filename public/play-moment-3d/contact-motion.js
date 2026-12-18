@@ -86,6 +86,30 @@ export function contactFinishPose(p){
  const v=profiles[variant]||profiles.wrap;
  return {pitch:v[tackler?0:1],roll:side*v[tackler?2:3]*(tackler?-1:1),drop:v[tackler?4:5],load:tackler?(variant==='low-wrap'?.34:.20):.09,footBack:tackler?.62:variant==='drag-down'?.68:.48};
 }
+// Local spine angles, calibrated against the helmeted mesh. A wide hip roll
+// already seats the pad on a drag-down. In a low wrap the shoulder has to
+// travel farther after the knee lands. Order: runner pitch/roll, defender
+// pitch/roll. These are additive to the pelvis, never to the play's spot.
+const padAngles={
+ 'low-wrap':[.24,.30,.13,.22],gang:[.17,.21,.28,.29],
+ wrap:[.06,.07,.21,.27],'drag-down':[0,0,.26,.28],
+ dive:[.045,.055,.14,.17],'big-hit':[.04,.05,.32,.3]
+};
+export function contactFollowThrough(p,fall,brace=0){
+ const defender=p.contactRole==='tackler',variant=p.contactVariant||p.action;
+ const angles=padAngles[variant==='shoulder-hit'?'big-hit':variant]||padAngles.wrap,start=defender?2:0;
+ const side=(p.actionSide||1)*(defender?-1:1);
+ // Dissipate the load in the pads before the trailing leg settles.
+ // During get-up unwind this same pose into the free-hand brace.
+ const settle=smooth((fall-.41)/.56)*(1-brace);
+ const load=smooth((fall-.39)/.36)*(1-smooth((fall-.77)/.23));
+ const trail=smooth((fall-.30)/.40)*(1-smooth(((p.actionT||0)-.73)/.27));
+ return {
+  pitch:angles[start]*settle+.066*load,
+  roll:side*(angles[start+1]*settle+.026*load),
+  trail:trail*(defender?.12:.19)
+ };
+}
 export function contactFacing(p){
  if(p.contactRole==='tackler'&&p.contactTarget&&p.fallen){
   const target=p.contactHands?p.contactHands[0].map((v,i)=>(v+p.contactHands[1][i])*.5):p.contactTarget;

@@ -1,5 +1,6 @@
+import {arrangeBench,followPlay,downCrew} from './team-sideline.js';
 import{stadiumCorners,stadiumDetails}from'./stadium-architecture.js?v=stadium-finish-36';
-import{installSceneMaterials}from'./scene-materials.js?v=reference-scene-31';
+import{installSceneMaterials}from'./scene-materials.js?v=bench-1';
 import{pose,segment,hex}from'./renderer.js?v=football-foundation-44';
 import{installNightStadium}from'./night-stadium.js';
 const C=hex;
@@ -210,8 +211,8 @@ function ribbonArt(){
  return art;
 }
 
-export function makeStadium(r){
- const art=installSceneMaterials(r),fans=[],staffSprites=[],staffFallback=[],crowdFallback=[],staticParts=[],goalParts=[],lamps=[];let crowdGeometry=false;const add=(...args)=>(crowdGeometry?crowdFallback:staticParts).push(args);
+export function makeStadium(r,matchup=null){
+ const art=installSceneMaterials(r,matchup),fans=[],staffSprites=[],staffFallback=[],crowdFallback=[],staticParts=[],goalParts=[],lamps=[];let crowdGeometry=false;const add=(...args)=>(crowdGeometry?crowdFallback:staticParts).push(args);
  seed=31;
  const turfScale=Math.min(2,(r.gl?.getParameter?.(r.gl.MAX_TEXTURE_SIZE)||4096)/2048);
  const [t,ctx]=canvas(1024*turfScale,2048*turfScale),W=1024,H=2048;ctx.scale(turfScale,turfScale);
@@ -253,7 +254,17 @@ export function makeStadium(r){
    lamps.push([x-side*.35,16.5,z]);
   }
   // Sideline benches and practice staff silhouettes, outside the playing field.
-  for(let z=34;z<90;z+=8){add('cube',pose(side*28.6,.55,z,.65,.18,3.3),C('#77858b'));add('cube',pose(side*29,.9,z,.2,.65,3.3),C('#3c4b53'))}
+  if(matchup){
+   // Set the benches between the equipment stations. A team-colored mat
+   // marks the substitution lane behind the boundary stripe.
+   const team=side<0?matchup.home:matchup.away;
+   add('plane',pose(side*28.8,.002,60,2.28,1,70),C(team.primary));
+   for(let z=36;z<90;z+=10){
+    add('cube',pose(side*29.06,.55,z,.65,.18,4.6),C('#77858b'));
+    add('cube',pose(side*29.42,.9,z,.2,.65,4.6),C(team.primary));
+    add('cube',pose(side*29.42,1.23,z,.22,.08,4.6),C(team.secondary));
+   }
+  }else for(let z=34;z<90;z+=8){add('cube',pose(side*28.6,.55,z,.65,.18,3.3),C('#77858b'));add('cube',pose(side*29,.9,z,.2,.65,3.3),C('#3c4b53'))}
   const staffStart=staticParts.length;
   for(let z=25;z<=97;z+=3){
    const x=side*(28.1+random()*.42),staff=Math.round(z/5)%3===0,jersey=staff?'#8b9498':side<0?'#18394e':'#a13d39',skin=random()<.5?'#aa7957':'#68452f';
@@ -450,6 +461,8 @@ export function makeStadium(r){
   x,y,z,cell,delay:.08+(i%7)*.051,person:pose(x,y,z,h*width,h,1),shadow:pose(x,.016,z,.7,1,.55),
   tint:[shade,shade,shade,1]
  }));
+ if(matchup)arrangeBench(bench);
+ const drawMarkers=matchup?downCrew():null;
  const shadowTint=[1,1,1,.42];
  // Cache the seat transforms and tints. A packed bowl used to refill the
  // instance buffer with spectators behind the lens every frame.
@@ -458,11 +471,12 @@ export function makeStadium(r){
   delay:Math.abs(110-z)*.008+y*.023+warm*.24,
   tint:[shade*(.92+warm*.13),shade*(.96+warm*.04),shade*(1.06-warm*.14),1]
  }));
- return{draw(ballX=0,ballZ=60,phase='pre',scoreTime){
+ return{draw(ballX=0,ballZ=60,phase='pre',scoreTime,drive){
   if(r.reducedCrowdMotion){ballX=0;ballZ=60;scoreTime=undefined}
   // Keep staff clear until the play resets, including while the runner is down.
   const running=(phase==='run'||phase==='dead')&&!r.reducedCrowdMotion;
   for(const camera of cameras)camera(r,ballX,ballZ);
+  drawMarkers?.(r,drive);
   for(const {z,parts}of goalParts){const foreground=z===3?r.eye[2]<z&&r.target[2]>z:r.eye[2]>z&&r.target[2]<z;if(!foreground)for(const p of parts)r.add(...p);}
   for(let i=0;i<staticParts.length;i++){
    const part=staticParts[i],m=part[1];
@@ -484,14 +498,16 @@ export function makeStadium(r){
    const cheering=age>0&&cell>=2&&cell<3;
    r.add('crowdSprite',m,tint,'crowd-atlas',false,cheering?cell+12:cell,6);
   }
-  if(art.sideline)for(const {x,y,z,cell,delay,person,shadow,tint}of bench){
+  if(art.sideline)for(const p of bench){
+   const {x,y,z,cell,delay,person,shadow,tint}=p;
    if(r.inView&&!r.inView(x,1,z,2.2))continue;
    const step=benchStep(x,z,ballX,ballZ,running,scoreTime,delay);
    const end=z<0||z>120;
    person[12]=shadow[12]=x+(end?0:Math.sign(x)*step);
-   person[14]=shadow[14]=z+(end?Math.sign(z-60)*step:0);
-   person[13]=y+.06*Math.sin(Math.PI*Math.min(1,Math.abs(step)/.43));
-   r.add('crowdSprite',person,tint,'sideline-atlas',false,cell,6);
+   const follow=followPlay(p,ballX,ballZ,running&&scoreTime==null);
+   person[14]=shadow[14]=z+(end?Math.sign(z-60)*step:follow);
+   person[13]=y+.06*Math.sin(Math.PI*Math.min(1,Math.abs(step)/.43))+.039*Math.abs(Math.sin(follow*7.5));
+   r.add('crowdSprite',person,tint,'sideline-atlas',false,art.kits?(p.teamCell??cell):cell,6);
    r.add('plane',shadow,shadowTint,'shadow',true);
   }else for(const p of staffFallback)r.add(...p);
   for(const pos of lamps){

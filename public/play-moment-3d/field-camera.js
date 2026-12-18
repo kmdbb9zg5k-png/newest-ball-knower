@@ -101,6 +101,17 @@ export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,designedRun
    clearSight(eye,target,actors,receiver);
    return {eye,target,fov:58+rise*2-7*track};
   }
+  if(flight.deep&&actors[flight.target]){
+   // Track from the passing side, with the ball and the receiver in
+   // the frame together. Leave the runner an upfield sightline.
+   const wr=actors[flight.target],side=Math.sign(flight.from[0]-flight.to[0])||1;
+   const pan=ease((t-.22)/.62),lock=ease((t-.72)/.28);
+   const tx=mix(x,wr.x,lock*.66),tz=mix(z,wr.z,lock*.66);
+   const eye=[tx+mix(-.88,side*2.42,pan),3+rise*.60-pan*1.28,tz-4.5+1.34*pan];
+   const target=[tx,1.26+rise*.85,tz+.3];
+   clearSight(eye,target,actors,wr);
+   return {eye,target,fov:57-10*pan};
+  }
   return {eye:[x-.88,3.0+rise*.65,z-4.5],target:[x,1.19+rise*.88,z+.5],fov:57};
  }
  if(phase==='handoff'&&exchange){
@@ -114,13 +125,16 @@ export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,designedRun
  }
  const p=carrier||qb;
  if(finish){
-  // After the score the live controls are released. Dolly around the scorer
-  // from the field side and lower to the landing, without crossing the rail.
-  const side=finish.side,angle=finish.wheel?1.35+.96*ease(finish.time/1.28):2.09*ease((finish.time+.24)/1.58);
+  // Move around the scorer after control is released. Leave a clear
+  // line across the dive even if a trailing defender runs through it.
+  const side=finish.side,angle=finish.wheel?1.35+.96*ease(finish.time/1.28)
+   :1.66*ease((finish.time+.23)/.79)+.76*ease((finish.time-.63)/1.61);
   const x=p.x+Math.sin(finish.heading)*fall*.12,z=p.z+Math.cos(finish.heading)*fall*.12;
   const distance=3.94-.83*fall+.54*ease((finish.time-1.85)/1.25);
-  return {eye:[x+side*Math.sin(angle)*distance,1.75-fall*.64,z-Math.cos(angle)*distance],
-   target:[x,1.12-.67*fall,z+.17],fov:46};
+  const eye=[x+side*Math.sin(angle)*distance,1.75-fall*.64,z-Math.cos(angle)*distance];
+  const target=[x,1.12-.67*fall,z+.17];
+  clearSight(eye,target,actors,p);
+  return {eye,target,fov:46};
  }
  // Get beside a wrapped runner after the whistle. Follow the midpoint
  // instead of letting the near defender cover the tackle from behind.
