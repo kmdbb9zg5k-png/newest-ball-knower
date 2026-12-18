@@ -7,7 +7,7 @@ import {FORMATIONS,RUNS,PASSES,matchingPlays} from '../public/play-moment-3d/pla
 import {handoffDuration} from '../public/play-moment-3d/contact-motion.js';
 import {runConceptDirection,runBlockAssignments,perimeterBlockAssignments} from '../public/play-moment-3d/game.js';
 const all=matchingPlays();
-assert.equal(all.length,32);assert.equal(new Set(all.map(e=>e.play.id)).size,32);
+assert.equal(all.length,33);assert.equal(new Set(all.map(e=>e.play.id)).size,33);
 for(const {mode,play,index} of all){
  assert.ok(FORMATIONS.some(f=>f.id===play.formation));
  if(mode==='run'){
@@ -28,7 +28,7 @@ try{
  await page.goto(base+(base.includes('?')?'&':'?')+'qa=1&manualFrames=1',{waitUntil:'networkidle'});
  await page.waitForFunction(()=>window.bk3dTest);
  await page.evaluate(()=>window.bk3dTest.manualFrames());
- assert.equal(await page.locator('.play-card').count(),32);
+ assert.equal(await page.locator('.play-card').count(),33);
  for(const f of FORMATIONS.filter(f=>f.id!=='special-teams')){await page.locator(`#formationTabs [data-formation="${f.id}"]`).click();assert.equal(await page.locator('.play-card').count(),matchingPlays(f.id).length)}
  await page.locator('#filterPass').click();assert.equal(await page.locator('.play-card').count(),0);assert.equal(await page.locator('#breakHuddle').isDisabled(),true);
  await page.locator('#formationTabs [data-formation="all"]').click();await page.locator('#filterRead').click();assert.equal(await page.locator('.play-card').count(),2);

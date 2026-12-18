@@ -38,6 +38,7 @@
 </style>
 <link rel="stylesheet" href="/play-moment-3d/mini-games.css?v=film-room-1">
 <link rel="stylesheet" href="/play-moment-3d/control-settings.css">
+<link rel="stylesheet" href="/play-moment-3d/field-view.css">
 </head>
 <body>
 <canvas id="game" aria-label="Three-dimensional football practice field"></canvas>
@@ -50,6 +51,10 @@
   <div class="scorebug" aria-label="Scoreboard"><div class="club home"><span class="crest">BK</span><div><b>KNOWERS</b><strong id="score">24</strong></div></div><div class="game-state"><b id="clock">1:18</b><span>4TH</span></div><div class="club away"><div><b>RIVALS</b><strong>27</strong></div><span class="crest">R</span></div><small id="down" class="series">1ST &amp; 10 · OWN 25</small></div>
  </header>
  <div id="message" role="status"></div>
+ <button id="scoreReplay" type="button" hidden><span aria-hidden="true">↻</span> GOAL LINE</button>
+ <button id="scoreFilm" type="button" hidden>FULL PLAY</button>
+ <span id="replayBadge" role="status" hidden>INSTANT REPLAY</span>
+ <button id="nextAfterScore" type="button" hidden>CONVERSION <span aria-hidden="true">›</span></button>
  <div id="targetLayer"></div>
  <div id="playerNames" aria-label="Our WR, RB and TE play assignments" hidden></div>
  <section id="playbook" aria-labelledby="playbookTitle" hidden>
@@ -57,11 +62,12 @@
   <div class="formation-row"><div id="formationTabs" role="group" aria-label="Formation"></div><span id="playCount" aria-live="polite"></span></div>
   <p id="playbookScout" role="status" hidden></p>
   <div id="playbookGrid" aria-label="Available plays"></div>
-  <div class="playbook-footer"><div aria-live="polite"><small id="callType">RUN · SELECTED PLAY</small><strong id="callName">INSIDE ZONE</strong></div><button id="breakHuddle">BREAK HUDDLE <span aria-hidden="true">›</span></button></div>
+  <div class="playbook-footer"><div aria-live="polite"><small id="callType">RUN · SELECTED PLAY</small><strong id="callName">INSIDE ZONE</strong></div><button type="button" id="lastPlay" aria-label="Replay last play" hidden><span aria-hidden="true">↻</span> REPLAY</button><button id="breakHuddle">BREAK HUDDLE <span aria-hidden="true">›</span></button></div>
  </section>
  <div id="pre">
   <div class="play-picker"><div class="play-row" hidden><div class="mode"><button id="runTab" class="selected">RUN</button><button id="passTab">PASS</button></div><div id="plays"></div></div><div id="preTools" aria-label="Pre-snap controls">
    <button id="playArt" aria-label="Show play routes and receiver names. Keyboard P." aria-pressed="false" aria-controls="playerNames"><b>SHOW PLAY</b></button>
+   <button id="runAssist" type="button" aria-label="Automatic running" aria-pressed="false" hidden>AUTO RUN OFF</button>
    <button id="adjustPlay" aria-expanded="false" aria-controls="prePanel">ADJUST <span aria-hidden="true">⌃</span></button>
   </div>
   <section id="prePanel" aria-label="Pre-snap adjustments" hidden>
@@ -80,7 +86,17 @@
  </div>
  <div id="instruction">Choose a play. Snap the ball. Find the opening.</div>
 </div>
-<div id="paused" class="dialog" hidden><div><span class="eyebrow">BALL KNOWER · PRACTICE</span><h1 id="dialogTitle">PAUSED</h1><p id="dialogBody">This preview never changes your career saves or season record.</p><button id="resume">RESUME</button><div class="running-setting"><button id="control" class="secondary" aria-pressed="true" aria-describedby="controlHelp">RUNNING: AUTOMATIC</button><small id="controlHelp">Ball carriers run automatically. You still move the quarterback in the pocket.</small></div><div id="controlSettings"></div><button id="watchReplay" class="secondary" hidden>WATCH LAST PLAY</button><button id="restart" class="secondary">RESTART DRIVE</button><div class="gameplay-report"><textarea id="reportNote" maxlength="500" aria-label="Optional gameplay report note" placeholder="Optional: what felt wrong?"></textarea><button id="sendReport" class="secondary">SEND GAMEPLAY REPORT</button><div id="reportReceipt" class="report-receipt" role="status" hidden><b>REPORT SENT ✓</b><code id="reportCode"></code><button id="copyReportCode" type="button">COPY REPORT CODE</button><small>Codex can now locate this report automatically.</small></div><small id="reportStatus">Sends gameplay inputs and player positions only. No screen, audio, camera, location, or account data.</small></div><a href="/">Return to Ball Knower</a></div></div>
+<section id="filmPanel" aria-label="Last play replay" hidden>
+ <div class="film-top"><div><b>BK</b> REPLAY <span id="filmTitle"></span></div><button id="filmClose" type="button">BACK TO PLAYS <span aria-hidden="true">›</span></button></div>
+ <div class="film-bar">
+  <button id="filmPause" type="button">PAUSE</button>
+  <input type="range" id="filmSeek" aria-label="Replay position" min="0" max="1" step="1" value="0">
+  <output id="filmTime" for="filmSeek" aria-live="off"></output>
+  <button id="filmRate" type="button" aria-label="Change replay speed">AUTO</button>
+  <button id="filmAngle" type="button" aria-label="Switch replay camera">SIDELINE</button>
+ </div>
+</section>
+<div id="paused" class="dialog" hidden><div><span class="eyebrow">BALL KNOWER · PRACTICE</span><h1 id="dialogTitle">PAUSED</h1><p id="dialogBody">This preview never changes your career saves or season record.</p><button id="resume">RESUME</button><div class="running-setting"><button id="control" class="secondary" aria-pressed="true" aria-describedby="controlHelp">RUNNING: AUTOMATIC</button><small id="controlHelp">Ball carriers run automatically. You still move the quarterback in the pocket.</small></div><button type="button" class="secondary" id="offenseCamera" hidden>CAMERA · FIELD LEVEL</button><div id="controlSettings"></div><button id="watchReplay" class="secondary" hidden>WATCH LAST PLAY</button><button id="restart" class="secondary">RESTART DRIVE</button><div class="gameplay-report"><textarea id="reportNote" maxlength="500" aria-label="Optional gameplay report note" placeholder="Optional: what felt wrong?"></textarea><button id="sendReport" class="secondary">SEND GAMEPLAY REPORT</button><div id="reportReceipt" class="report-receipt" role="status" hidden><b>REPORT SENT ✓</b><code id="reportCode"></code><button id="copyReportCode" type="button">COPY REPORT CODE</button><small>Codex can now locate this report automatically.</small></div><small id="reportStatus">Sends gameplay inputs and player positions only. No screen, audio, camera, location, or account data.</small></div><a href="/">Return to Ball Knower</a></div></div>
 <div id="rotate"><div><b>TURN THE FIELD SIDEWAYS</b><p>Rotate your phone for the 3D practice preview.</p><a href="/">Back to Ball Knower</a></div></div>
 <script type="module">
 import {reportArenaField} from '/football-arena-bridge.js?v=field-status-1';
@@ -99,7 +115,7 @@ function reportFieldFailure(){
 window.addEventListener('bk-field-runtime-failed', reportFieldFailure);
 document.getElementById('game').addEventListener('webglcontextlost', reportFieldFailure);
 try {
-  const {start}=await import('/play-moment-3d/game.js?v=film-room-1');
+  const {start}=await import('/play-moment-3d/game.js?v=field-1');
   await start();
   if (!fieldFailed) reportArenaField('ready');
 } catch(error) {

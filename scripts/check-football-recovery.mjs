@@ -298,14 +298,17 @@ console.log('QB checks passed: three timed deliveries, ten rating/sprint cases, 
 // filtering, pause/resume, return from the line, next down and drive restart.
 {
  const g=game(667,290,true),clock=g.read().drive.clock;
- assert.equal(g.read().playbook.open,true);assert.equal(g.element('playbookGrid').children.length,32);
+ assert.equal(g.read().playbook.open,true);assert.equal(g.element('playbookGrid').children.length,33);
  assert.equal(g.element('pre').hidden,true);assert.equal(g.element('live').hidden,true);
  g.snap();g.key('Space');g.step(4);assert.equal(g.read().phase,'pre');assert.equal(g.read().drive.clock,clock);assert.equal(g.read().drive.plays,0);
- g.element('filterPass').onclick();assert.equal(g.element('playbookGrid').children.length,14);assert.ok(g.element('playbookGrid').children.every(p=>p.dataset.mode==='pass'));
+ g.element('filterPass').onclick();assert.equal(g.element('playbookGrid').children.length,15);assert.ok(g.element('playbookGrid').children.every(p=>p.dataset.mode==='pass'));
+ const wheel=playbook.PASSES.findIndex(play=>play.id==='hb-wheel');
+ assert.equal(wheel,15);
+ g.element('call-pass-'+wheel).onclick();assert.equal(g.element('callName').textContent,'HB WHEEL');
  g.element('call-pass-1').onclick();assert.equal(g.element('callName').textContent,'VERTICALS');assert.equal(g.read().mode,'run','Draft call must not start gameplay');
  g.element('pause').onclick();assert.equal(g.element('playbook').hidden,true);g.element('resume').onclick();assert.equal(g.element('playbook').hidden,false);assert.equal(g.read().playbook.choice.index,1);
  g.element('filterRun').onclick();assert.equal(g.element('playbookGrid').children.length,18);assert.ok(g.element('playbookGrid').children.every(p=>p.dataset.mode==='run'));
- g.element('filterAll').onclick();assert.equal(g.element('playbookGrid').children.length,32);g.element('call-pass-1').onclick();
+ g.element('filterAll').onclick();assert.equal(g.element('playbookGrid').children.length,33);g.element('call-pass-1').onclick();
  g.element('breakHuddle').onclick();assert.equal(g.read().playbook.open,false);assert.equal(g.read().mode,'pass');assert.equal(g.read().selected,1);assert.equal(g.element('playName').textContent,'VERTICALS');assert.equal(g.element('pre').hidden,false);
  g.element('flipPlay').onclick();assert.equal(g.read().preSnap.runDirection,-1);
  g.element('openPlaybook').onclick();assert.equal(g.read().playbook.choice.index,1);g.element('call-run-2').onclick();g.element('breakHuddle').onclick();assert.equal(g.read().mode,'run');assert.equal(g.read().selected,2);assert.equal(g.read().preSnap.runDirection,1);
@@ -313,7 +316,7 @@ console.log('QB checks passed: three timed deliveries, ten rating/sprint cases, 
  const nextClock=g.read().drive.clock;g.step(4);assert.equal(g.read().drive.clock,nextClock);
  assert.ok(g.read().replay.available>0);g.element('pause').onclick();g.element('watchReplay').onclick();assert.equal(g.read().replay.replaying,true);assert.equal(g.element('playbook').hidden,true);g.step(8);assert.equal(g.read().paused,true);g.element('resume').onclick();assert.equal(g.element('playbook').hidden,false);assert.equal(g.read().drive.clock,nextClock);
  g.element('pause').onclick();g.element('restart').onclick();assert.equal(g.read().playbook.open,true);assert.equal(g.read().drive.down,1);assert.equal(g.read().drive.clock,78);
- console.log('Playbook: 32 calls, filters, confirmation, pause, audibles, next down and restart passed.');
+ console.log('Playbook: 33 calls, filters, confirmation, pause, audibles, next down and restart passed.');
 }
 
 // Pre-snap tools must change the real controller without resetting the formation.

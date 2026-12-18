@@ -70,7 +70,24 @@ export function createNightStadiumParts() {
     }
     // Framed player entrances; no animated textures or moving cameras.
     const portal = far ? 123.6 : -3.6;
-    box(`tunnel-${z}`, 0, 1.8, portal, 7.2, 3.6, .35, '#060d14');
+    // Recess the entrance into the bowl. Passing the near post now
+    // reveals the lit ribs, hand rails and concrete floor in perspective.
+    const back = far ? 1 : -1;
+    box(`tunnel-${z}`, 0, 1.8, portal + back * 4.4, 7.2, 3.6, .35, '#07121d');
+    box(`floor-${z}`, 0, .02, portal + back * 2, 7.3, .07, 4.5, '#384551');
+    box(`ceiling-${z}`, 0, 3.52, portal + back * 2, 7.3, .16, 4.5, '#1a2731');
+    for (const side of [-1, 1]) {
+      box(`wall-${side}-${z}`, side * 3.55, 1.8, portal + back * 2, .15, 3.6, 4.3, '#263d50');
+      rod(`handrail-${side}-${z}`, [3.22 * side, 1.1, portal], [3.22 * side, 1.1, portal + back * 4], .045, '#839396');
+      for (let i = 0; i < 4; ++i) {
+        const depth = portal + back * (.52 + i);
+        box(`inset-${side}-${z}-${i}`, side * 3.37, 1.72, depth, .21, 3.48, .15, '#3b5265');
+        box(`accent-${side}-${z}-${i}`, side * 3.24, 2.16, depth, .035, 2.14, .084, i % 2 ? '#92adc4' : '#ecd9a4', true);
+      }
+    }
+    for (let i = 0; i < 3; ++i) {
+      box(`exit-${z}-${i}`, 0, 3.35, portal + back * (.25 + i * 1.58), 2.08, .08, .18, '#e1e8ee', true);
+    }
     box(`tunnel-lintel-${z}`, 0, 3.7, portal, 8.1, .4, .8, '#293d49');
     for (const side of [-1, 1]) {
       box(`tunnel-pillar-${side}-${z}`, side * 3.9, 1.9, portal, .4, 3.8, .8, '#293d49');

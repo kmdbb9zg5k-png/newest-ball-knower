@@ -36,6 +36,33 @@ export function shapeReferenceFootballPlayer(source, regions, bodyVertices) {
  return positions;
 }
 
+// The crown spans thousands of tiny, uneven triangles. Fair its outward
+// normals once during upload so the light banks track across a smooth shell.
+// Preserve the opening, inside walls, small hardware and all vertex positions.
+export function polishPaintedShell({positions,normals,tangents},bodyVertices){
+ for(let i=bodyVertices;i<positions.length/3;i++){
+  const at=i*3,x=positions[at],y=positions[at+1],z=positions[at+2];
+  const crown=smooth(1.53,1.593,y)*(1-smooth(.024,.086,z)*(1-smooth(1.64,1.682,y)));
+  if(!crown)continue;
+  const ax=x/(.127*.127),ay=(y-1.594)/(.132*.132),az=(z+.011)/(.130*.130);
+  const length=Math.hypot(ax,ay,az);
+  if(!length)continue;
+  const facing=(ax*normals[at]+ay*normals[at+1]+az*normals[at+2])/length;
+  const polish=.82*crown*smooth(.46,.87,facing);
+  if(!polish)continue;
+  const nx=normals[at]*(1-polish)+ax*polish/length;
+  const ny=normals[at+1]*(1-polish)+ay*polish/length;
+  const nz=normals[at+2]*(1-polish)+az*polish/length;
+  const norm=Math.hypot(nx,ny,nz);
+  normals[at]=nx/norm;normals[at+1]=ny/norm;normals[at+2]=nz/norm;
+  const k=i*4,dot=nx*tangents[k]+ny*tangents[k+1]+nz*tangents[k+2];
+  const d=dot/(norm*norm);
+  const tx=tangents[k]-nx*d,ty=tangents[k+1]-ny*d,tz=tangents[k+2]-nz*d;
+  const scale=1/(Math.hypot(tx,ty,tz)||1);
+  tangents[k]=tx*scale;tangents[k+1]=ty*scale;tangents[k+2]=tz*scale;
+ }
+}
+
 // Restore continuous shading across split UV vertices without changing rig topology.
 export function refineAthleteSurface(sourcePositions,sourceNormals,sourceTangents,indices,{regularizeHelmet=true,softBody=null}={}){
  const positions=new Float32Array(sourcePositions),normals=new Float32Array(sourceNormals),tangents=new Float32Array(sourceTangents);
