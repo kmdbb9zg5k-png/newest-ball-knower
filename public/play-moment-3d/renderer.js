@@ -1,5 +1,6 @@
 /* WebGL2 renderer. Project-owned, same-origin assets; no external runtime services.
    Instanced geometry; one bounded actor-only shadow map; material-aware lights. */
+import {createFieldLens,fieldFocus} from './field-lens.js';
 import {showGameFailure} from './game-failure.js';
 export const identity=()=>new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
 export function mul(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o}
@@ -305,7 +306,7 @@ export class Renderer{
   // The practice experience always launches at full fidelity. Lower tiers remain
   // internal only so automated fallback checks can still exercise weak hardware.
   this.setQuality('high');
-  if(new URLSearchParams(location.search).has('qa')){window.bkSetGraphicsQualityForQA=tier=>this.setQuality(tier);window.bkGraphicsDiagnostics=()=>({quality:this.quality,shadowAvailable:this.shadowAvailable,shadowSize:this.shadowSize,shadowDrawCalls:this.shadowDrawCalls,drawCalls:this.drawCalls,textureCount:this.textures.size,instanceBytes:[...this.batches.values()].reduce((n,b)=>n+b.data.byteLength,0),geometryCount:this.geometry.size,overflows:this.overflows,eye:this.eye,target:this.target,fov:this.fov||50,canvas:[canvas.width,canvas.height]})}
+  if(new URLSearchParams(location.search).has('qa')){window.bkSetGraphicsQualityForQA=tier=>this.setQuality(tier);window.bkGraphicsDiagnostics=()=>({quality:this.quality,shadowAvailable:this.shadowAvailable,shadowSize:this.shadowSize,fieldLens:!!this.lensFocus,shadowDrawCalls:this.shadowDrawCalls,drawCalls:this.drawCalls,textureCount:this.textures.size,instanceBytes:[...this.batches.values()].reduce((n,b)=>n+b.data.byteLength,0),geometryCount:this.geometry.size,overflows:this.overflows,eye:this.eye,target:this.target,fov:this.fov||50,canvas:[canvas.width,canvas.height]})}
  }
  texture(name,canvas,repeat=false){
   const gl=this.gl;const previous=this.textures.get(name);if(previous)gl.deleteTexture(previous);
@@ -384,7 +385,7 @@ export class Renderer{
   const m=new Float32Array([right[0]*size,right[1]*size,right[2]*size,0,forward[0],forward[1],forward[2],0,up[0]*size*aspect,up[1]*size*aspect,up[2]*size*aspect,0,...position,1]);
   this.add('plane',m,color,'lamp-glow',true);
  }
- draw(){
+ draw(shot=null){
   if(this.lost)return;const gl=this.gl,active=[...this.batches.values()].filter(b=>b.count);
   for(const b of active){gl.bindBuffer(gl.ARRAY_BUFFER,b.instances);gl.bufferSubData(gl.ARRAY_BUFFER,0,b.data.subarray(0,b.count*21));}
   this.shadowDrawCalls=0;
@@ -397,6 +398,12 @@ export class Renderer{
    for(const draw of this.shadowCasters)this.shadowDrawCalls+=Math.max(0,Number(draw(this.lightVP))||0);
    gl.disable(gl.POLYGON_OFFSET_FILL);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   }
+  this.lensFocus=null;
+  if(shot&&this.quality!=='eco'){
+   this.fieldLens??=createFieldLens(gl,program);
+   if(this.fieldLens.begin(this.canvas.width,this.canvas.height))
+    this.lensFocus=fieldFocus(this.eye,this.target,shot.phase,shot.replay);
+  }else if(this.quality==='eco')this.fieldLens?.release();
   gl.viewport(0,0,this.canvas.width,this.canvas.height);gl.depthMask(true);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.depthMask(false);gl.useProgram(this.skyProgram);gl.uniformMatrix4fv(this.skyVP,false,this.vp);gl.bindVertexArray(this.skyVao);gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);
   gl.useProgram(this.program);gl.uniform1f(this.uniforms.sceneTime,this.reducedCrowdMotion?0:(this.sceneTime||0));gl.uniform1f(this.uniforms.crowdCheer,this.reducedCrowdMotion?0:(this.crowdCheer||0));gl.uniformMatrix4fv(this.uniforms.vp,false,this.vp);gl.uniformMatrix4fv(this.uniforms.lightVP,false,this.lightVP);gl.uniform3fv(this.uniforms.eye,this.eye);
@@ -412,6 +419,10 @@ export class Renderer{
    gl.drawElementsInstanced(gl.TRIANGLES,b.indices,gl.UNSIGNED_SHORT,0,b.count);this.drawCalls++;
   }
   gl.depthMask(true);gl.disable(gl.BLEND);gl.bindVertexArray(null);
+ }
+ finishFieldShot(){
+  if(!this.lensFocus||this.lost)return;
+  this.fieldLens.finish(this.lensFocus);this.drawCalls++;
  }
  drawLate(){
   if(this.lost)return;const gl=this.gl,active=[...this.batches.values()].filter(b=>b.count);if(!active.length)return;

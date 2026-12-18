@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {skillVelocity,contactTravel,supportStep,meetLob} from '../public/play-moment-3d/field-motion.js';
 import {contactFallProgress} from '../public/play-moment-3d/contact-motion.js';
 import {fieldSamples,playFieldSound} from '../public/play-moment-3d/field-audio.js';
+import {createFieldLens,fieldFocus} from '../public/play-moment-3d/field-lens.js';
 import {Renderer} from '../public/play-moment-3d/renderer.js';
 import {scoringRun,advanceScorer,FINISH_SECONDS} from '../public/play-moment-3d/scoring-run.js';
 
@@ -89,7 +90,20 @@ const staged=[],played=[],ctx={
  },
  createBufferSource(){return {connect(node){assert.equal(node,ctx.destination)},start(t){assert.equal(t,1);played.push(this.buffer)}}}
 };
-for(const kind of ['snap','throw','catch','glance','hit','land','touchdown']){
+// Passing requires a deeper focus range. Expensive or unsupported targets
+// must return to the main framebuffer without retrying a failed shader.
+const focus=phase=>fieldFocus([0,0,0],[0,3,4],phase,false);
+assert.equal(focus('run')[0],5);
+for(const phase of ['pass','flight'])assert(focus(phase)[1]<focus('run')[1]);
+let attempts=0,restored=false;
+const lens=createFieldLens({bindFramebuffer(_,f){restored=f===null}},()=>{attempts++;throw Error('unsupported')});
+assert.equal(lens.begin(3000,2000),false);
+assert.equal(attempts,0);
+assert.equal(lens.begin(800,400),false);
+assert(restored);
+assert.equal(lens.begin(800,400),false);
+assert.equal(attempts,1);
+for(const kind of ['cleat','cut','whistle','snap','throw','catch','glance','hit','land','touchdown']){
  const samples=fieldSamples(kind,24000);
  assert(samples.every(v=>Number.isFinite(v)&&Math.abs(v)<1));
  assert(samples.some(v=>Math.abs(v)>.04));
@@ -98,5 +112,5 @@ for(const kind of ['snap','throw','catch','glance','hit','land','touchdown']){
  assert.equal(played.at(-2),played.at(-1));
  assert.deepEqual(staged.at(-1),samples);
 }
-assert.equal(staged.length,7);
+assert.equal(staged.length,10);
 console.log('PASS directional skills, tackle paths and timing, foot release, reach, score recovery, camera edges and audio');

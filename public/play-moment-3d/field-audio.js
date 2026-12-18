@@ -2,6 +2,8 @@
 // The sound generator has its own seed so it never consumes a gameplay roll.
 const tones={
  // seconds, pad resonance, body, snap, scrape
+ cleat:[.13,94,.083,.037,.067],
+ cut:[.20,106,.107,.057,.10],
  snap:[.16,157,.19,.16,.07],
  throw:[.22,106,.035,.01,.09],
  catch:[.22,126,.16,.21,.05],
@@ -13,6 +15,19 @@ const tau=2*Math.PI;
 export function fieldSamples(kind,rate){
  let seed=90182;
  const noise=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2147483648-1);
+ if(kind==='whistle'){
+  // A short, distant referee whistle after the pads, with a quiet reflection.
+  const out=new Float32Array(Math.ceil(rate*.62));
+  for(let i=0;i<out.length;i++){
+   const t=i/rate-.115;
+   if(t<0)continue;
+   const envelope=Math.min(1,t/.025)*Math.max(0,1-(t/.35)**3);
+   const phase=tau*(2080*t+2*Math.sin(33*t)+.045*noise());
+   const signal=.029*(Math.sin(phase)+.51*Math.sin(phase*1.042))*envelope;
+   out[i]=signal+(out[i-Math.floor(rate*.09)]||0)*.23;
+  }
+  return out;
+ }
  const crowd=kind==='touchdown',voice=tones[kind]||tones.snap;
  const [seconds,hz,body,click,brush]=voice;
  // Print the stands into each cached one-shot. Build from the snap to a

@@ -39,6 +39,35 @@ function sample(p,phase,i){
  const feet=rig.supports.get(p.index).slice(0,2).map(s=>point(m,s.point));
  return {left:joint('left'),right:joint('right'),feet,chest:joint('chest'),ball:rig.ballAnchor(p,phase).center};
 }
+// A cadence moves the actual hands while the QB and the clock stay set.
+{
+ const set={...actor(5,'QB'),hasBall:false};
+ rig.cadence=0;
+ const ready=sample(set,'pre',0);
+ rig.cadence=.84;
+ const clap=sample(set,'pre',0);
+ assert(length(ready.left,ready.right)-length(clap.left,clap.right)>.18);
+ assert(ready.feet.every((foot,i)=>length(foot,clap.feet[i])<.01),'Clap must not shift either foot');
+ assert.equal(set.x,0);assert.equal(set.z,0);
+ rig.cadence=0;
+}
+// Broken tackles used to select a two-footed blocking clip mid-stride.
+for(const action of ['break-tackle','stumble'])for(const index of [6,7]){
+ rig.poseStates.clear();
+ const p={...actor(index,'RB'),action,actionSide:index===6?1:-1,vz:7};
+ const frames=[];
+ for(let i=0;i<=45;i++){
+  p.z+=7/60;p.distance=p.z;p.actionT=i/45;
+  frames.push(sample(p,'run',i));
+ }
+ for(const j of [0,1]){
+  const y=frames.map(f=>f.feet[j][1]);
+  assert(Math.max(...y)-Math.min(...y)>.32,'Keep driving both legs through '+action);
+ }
+ assert(frames.slice(14,24).every(f=>f.ball[1]>1&&length(f.left,f.ball)<.30&&length(f.right,f.ball)<.30),
+  'Cover the ball with both hands during '+action);
+}
+rig.poseStates.clear();
 for(const style of ['bullet','touch','lob']){
  const qb={...actor(5,'QB'),throwStyle:style};
  const frames=[];
@@ -111,4 +140,4 @@ for(let i=0;i<60;i++){
  for(let j=0;j<2;j++)peaks[j]=Math.max(peaks[j],feet[j][1]);
 }
 assert(peaks.every(h=>h>.16),'Both cleats should lift during a drop');
-console.log('PASS helmeted rig, dropback, three release styles, both catching arms, tuck and braced recoveries');
+console.log('PASS helmeted rig, cadence, broken tackles, dropback, three release styles, both catching arms, tuck and braced recoveries');

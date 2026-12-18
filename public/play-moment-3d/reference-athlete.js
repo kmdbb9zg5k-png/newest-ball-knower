@@ -4,7 +4,7 @@ import {runnerCut,supportStep} from './field-motion.js';
 import {uploadRunnerPrototype} from './runner-prototype.js?v=2';
 import {gameAthleteScale} from './game-athlete.js';
 import {sanitizeGameGear,gearColor} from './game-gear.js';
-import {playerPresence} from './player-presence.js?v=visual-upgrade-1';
+import {playerPresence,lineStance} from './player-presence.js?v=field-cadence-1';
 // Full-game reference body with skinned team materials and distance-matched motion.
 import {contactFallProgress,contactFacing,contactBodyPose,contactFinishPose,contactFootTarget,blockLeverage,wrapTargets} from './contact-motion.js?v=tackle-drive-61';
 import {polishPaintedShell,refineAthleteSurface,shapeReferenceFootballPlayer} from './athlete-surface.js?v=painted-shell-1';
@@ -23,7 +23,7 @@ const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 
 // Meshy exports generic UUIDs for custom motions. Their stable export order is
 // kept here beside the asset so gameplay states remain explicit and reviewable.
-const FIELD_STRIDES=new Set(['receive-handoff','carry-stiff-arm','carry-spin','carry-truck','catch-rac','catch-aggressive','catch-secure','carry-run','carry-sprint','carry-cut','carry-juke','route-release','route-stem','route-cut','qb-scramble']);
+const FIELD_STRIDES=new Set(['break-tackle','stumble','receive-handoff','carry-stiff-arm','carry-spin','carry-truck','catch-rac','catch-aggressive','catch-secure','carry-run','carry-sprint','carry-cut','carry-juke','route-release','route-stem','route-cut','qb-scramble']);
 export const MESHY_CLIPS=Object.freeze({
  run:0,walk:1,sprint:2,tackle:3,block:4,idle:5,idleAlt:6,throw:7,catch:8,celebrate:9,rest:10,
 });
@@ -586,7 +586,19 @@ export class MeshyAthletes{
  constructor(renderer,{enhancedUniformMaterials=false,runnerPrototype=false,skillPlayerPrototype=false,softenRoster=false,rosterJointPolish=softenRoster}={}){this.renderer=renderer;this.enhancedUniformMaterials=enhancedUniformMaterials;this.runnerPrototype=runnerPrototype;this.skillPlayerPrototype=skillPlayerPrototype;this.softenRoster=softenRoster;this.rosterJointPolish=rosterJointPolish;this.gl=renderer.gl;this.ready=false;this.error='';this.triangles=0;this.clipNames=[];this.lastStates=[];this.poseStates=new Map();this.handTransforms=new Map();this.supports=new Map();this.frameBones=null;this.frameModels=new Map();this.loadPromise=this.load()}
  async load(){
   try{
-   const url=globalThis.BK_MESHY_GLTF_URL||ASSET,response=await fetch(url,{cache:'force-cache'});if(!response.ok)throw new Error('Detailed player '+response.status);
+   const url=globalThis.BK_MESHY_GLTF_URL||ASSET;
+   // This is an optional set of indices into the existing rig. Slow or missing
+   // delivery must never stall the starting lineup or replace an athlete.
+   if(url===ASSET&&this.enhancedUniformMaterials){
+    fetch('/play-moment-3d/assets/field-detail-v1.bin',{cache:'force-cache'})
+     .then(r=>r.ok?r.arrayBuffer():null).then(buffer=>{
+      if(buffer?.byteLength===55926){
+       const ids=new Uint16Array(buffer);
+       if(ids.every(i=>i<41708))this.distanceIndices=ids;
+      }
+     }).catch(()=>{});
+   }
+   const response=await fetch(url,{cache:'force-cache'});if(!response.ok)throw new Error('Detailed player '+response.status);
    const jsonAsset=response.headers.get('content-type')?.includes('application/json')?await response.json():null,assetBuffer=jsonAsset?.encoding==='base64'?Uint8Array.from(atob(jsonAsset.content.replace(/\\s/g,'')),character=>character.charCodeAt(0)).buffer:await response.arrayBuffer(),parsed=parseGLB(assetBuffer),{json,accessor}=parsed,gl=this.gl,primitive=json.meshes[0].primitives[0];this.parsed=parsed;
    this.program=makeProgram(gl,vertex,fragment);this.depthProgram=makeProgram(gl,depthVertex,depthFragment);this.uniforms=Object.fromEntries(['vp','model','bones','buildMass','bankVP','bankDepth','bankSize','eye','baseMap','normalMap','ormMap','numberMap','hasNumber','rival','controlled','playerSeed','customKit','kitColor','kitTrim','kitPrimary','enhancedUniformMaterials','authoredRunner','softenRoster','gearGloves','gearLeftSleeve','gearRightSleeve','gearLeftWrist','gearRightWrist','gearCleats','gearFacemask'].map(name=>[name,gl.getUniformLocation(this.program,name==='bones'?'bones[0]':name)]));this.depthUniforms=Object.fromEntries(['lightVP','model','bones','buildMass'].map(name=>[name,gl.getUniformLocation(this.depthProgram,name==='bones'?'bones[0]':name)]));
    const decoded=name=>{const a=json.accessors[primitive.attributes[name]],data=accessor(primitive.attributes[name]);if(!a.normalized)return new Float32Array(data);const max={5120:127,5121:255,5122:32767,5123:65535}[a.componentType];return Float32Array.from(data,n=>Math.max(-1,n/max))};
@@ -658,6 +670,10 @@ export class MeshyAthletes{
   if(state==='celebrate')return result(MESHY_CLIPS.celebrate,phaseTime(MESHY_CLIPS.celebrate));
   if(state.startsWith('throw-')){const recipe=motionRecipeForState(state)||FOOTBALL_MOTION_RECIPES['throw-bullet'];return result(recipe.base,clamp(p.throwT,0,1)*this.clips[recipe.base].duration,recipe.overlay,recipe.overlayWeight,phaseTime(recipe.overlay,recipe.rate))}
   if(state.startsWith('catch-')){const style=state.slice(6),overlay=style==='secure'?MESHY_CLIPS.block:style==='aggressive'?MESHY_CLIPS.sprint:MESHY_CLIPS.run,weight=style==='secure'?.18:style==='aggressive'?.12:.08;return result(MESHY_CLIPS.catch,clamp(1-p.catchT/.45,0,1)*this.clips[MESHY_CLIPS.catch].duration,overlay,weight,phaseTime(overlay,.82))}
+  // A broken tackle is still a live carry. Keep the approved run cycle
+  // driven by travel instead of borrowing a planted lineman's legs.
+  if(this.fieldMotion&&p.hasBall&&phase==='run'&&(state==='break-tackle'||state==='stumble'))
+   return result(MESHY_CLIPS.run,phaseTime(MESHY_CLIPS.run));
   if(state==='break-tackle')return result(MESHY_CLIPS.block,phaseTime(MESHY_CLIPS.block,1.18),MESHY_CLIPS.run,.16,phaseTime(MESHY_CLIPS.run,.74));
   if(state==='miss')return result(MESHY_CLIPS.tackle,tackleTime*.72,MESHY_CLIPS.idleAlt,.10,phaseTime(MESHY_CLIPS.idleAlt));
   if(state==='stumble')return result(MESHY_CLIPS.walk,phaseTime(MESHY_CLIPS.walk,.62),MESHY_CLIPS.tackle,.18,tackleTime*.58);
@@ -941,7 +957,12 @@ export class MeshyAthletes{
    const right=(p.index+p.team)%2===1,chest=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:Spine2']));
    const side=right?'Right':'Left',free=right?'Left':'Right',sign=right?-1:1;
    const gather=this.fieldMotion?smooth(p.motion?.gather||0):0;
-   const grip=[chest[0]+sign*.22,chest[1]-.17,chest[2]+.32];
+   // High and tight. On contact pull the point across the ribs and use
+   // the free hand to cover it, then resume the natural arm drive.
+   const protect=this.fieldMotion&&(p.action==='break-tackle'||p.action==='stumble'||p.action==='truck')
+    ?smooth((p.actionT||0)/.2)*(1-smooth(((p.actionT||0)-.44)/.48)):0;
+   const grip=this.fieldMotion?[chest[0]+sign*(.201-.116*protect),chest[1]-.052+.035*protect,chest[2]+.248]
+    :[chest[0]+sign*.22,chest[1]-.17,chest[2]+.32];
    let center;
    if(gather){
     const pocket=p.motion.pocket;
@@ -953,7 +974,10 @@ export class MeshyAthletes{
    }
    this.reachArm(locals,side,gather?lerpArray(grip,center,gather):grip,'carry');
    const strike=this.fieldMotion&&p.action==='stiff-arm'?Math.sin(Math.PI*(p.actionT||0)):0;
-   if(gather||strike){
+   if(protect&&!gather){
+    const near=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:'+free+'Hand']));
+    this.reachArm(locals,free,lerpArray(near,[grip[0]-sign*.078,grip[1]+.054,grip[2]+.012],protect));
+   }else if(gather||strike){
     const near=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:'+free+'Hand']));
     const target=strike?[chest[0]-sign*.46,chest[1]+.04,chest[2]+.47]
      :[center[0]-sign*.18,center[1]-.035,center[2]];
@@ -1087,6 +1111,13 @@ export class MeshyAthletes{
    this.rotate(locals,'mixamorig:LeftLeg',1,0,0,1.02*pulse);
    this.rotate(locals,'mixamorig:RightLeg',1,0,0,1.02*pulse);
   }else if(p.action==='break-tackle'){
+   if(this.fieldMotion&&p.hasBall){
+    const load=smooth((p.actionT||0)/.19)*(1-smooth(((p.actionT||0)-.27)/.53));
+    this.rotate(locals,'mixamorig:Spine',1,0,0,.23*load);
+    this.rotate(locals,'mixamorig:Spine2',0,1,0,-(side||1)*.34*load);
+    this.rotate(locals,'mixamorig:Head',0,1,0,(side||1)*.24*load);
+    this.rotate(locals,'mixamorig:Head',1,0,0,-.18*load);
+   }
    this.rotate(locals,'mixamorig:Spine2',0,0,1,(side||1)*.28*pulse);
    this.rotate(locals,'mixamorig:LeftShoulder',1,0,0,-.24*pulse);
    this.rotate(locals,'mixamorig:RightShoulder',1,0,0,-.24*pulse);
@@ -1185,7 +1216,7 @@ export class MeshyAthletes{
   // crouches, catches and skills. This keeps feet believable on mobile.
   const hips=this.joints[0],baseY=this.base[hips].t[1],profile=ROLE_MOTION_PROFILES[p.role]||ROLE_MOTION_PROFILES.LB;locals[hips].t[1]=baseY+clamp(locals[hips].t[1]-baseY,-.10,.14)*profile.root;
   this.applyFootballPose(locals,p,phase,time,choice.state,cut);
-  const presence=playerPresence(p,phase,time);
+  const presence=playerPresence(p,phase,time+(this.cadence||0));
   this.rotate(locals,'mixamorig:Spine2',1,0,0,presence.breath);
   this.rotate(locals,'mixamorig:Head',0,1,0,presence.scan);
   this.rotate(locals,'mixamorig:Head',1,0,0,presence.nod);
@@ -1207,11 +1238,24 @@ export class MeshyAthletes{
     this.rotate(locals,'mixamorig:Head',0,1,0,-.55*turn);
    }else this.rotate(locals,'mixamorig:Spine2',0,1,0,Math.sin(time*4+p.index)*.055);
   }
+  const atLine=this.fieldMotion&&phase==='pre'&&choice.state==='pre'&&p.index!==2&&!p.engaged&&!p.fallen;
+  const ready=atLine?lineStance(p,this.cadence||0):null;
+  if(ready){
+   locals[hips].t[1]-=ready.drop;
+   this.rotate(locals,'mixamorig:Spine',1,0,0,ready.lean);
+   this.rotate(locals,'mixamorig:Head',1,0,0,-ready.lean*.84);
+   this.rotate(locals,'mixamorig:Head',0,1,0,ready.scan);
+   this.rotate(locals,'mixamorig:Spine2',0,1,0,ready.turn);
+  }
   const recovering=this.fieldMotion&&p.fallen&&p.action==='get-up'&&p.recoveryRole;
   if(p.fallen&&(p.contactRole||recovering))this.contactPose(locals,p);
   else if(setting&&!p.fallen&&!p.engaged)this.passingPose(locals,p,time);
-  else if(phase==='pre'||p.engaged||['snap','receive-snap'].includes(p.action))this.plantLegs(locals,p,time);
+  else if(phase==='pre'||p.engaged||['snap','receive-snap'].includes(p.action))this.plantLegs(locals,p,time,ready?.feet);
   if((phase==='pre'||p.engaged||p.fallen||choice.state==='idle'||choice.state==='qb-pocket')&&!p.ballTarget&&!p.blockHands&&!recovering&&!(p.fallen&&p.contactRole))this.readyArms(locals,p,p.fallen);
+  if(ready&&!p.ballTarget){
+   this.reachArm(locals,'Left',ready.hands.Left);
+   this.reachArm(locals,'Right',ready.hands.Right);
+  }
   if(this.fieldMotion&&!p.fallen&&!p.engaged&&phase!=='pre'&&phase!=='snap'){
    const m=p.motion;
    if(m&&m.speed>1.5){
@@ -1286,6 +1330,24 @@ export class MeshyAthletes{
   const skillPlayer=this.skillPlayerPrototype&&!p.gameGear&&(p.role==='WR'||p.role==='DB');
   return homeRunner||skillPlayer?this.runnerMesh:this;
  }
+ // Both levels share the exact vertex attributes, skinning matrices and
+ // textures. Keep full detail on ball carriers and their point of contact.
+ drawPlayerMesh(mesh,p,shadow=false){
+  const gl=this.gl;
+  gl.bindVertexArray(mesh.vao);
+  if(mesh===this&&this.distanceBuffer){
+   const eye=this.renderer.eye;
+   const d2=(eye[0]-p.x)**2+(eye[2]-p.z)**2;
+   if(this.fieldMotion&&!p.hasBall&&!p.contactRole&&!p.receiving&&d2>(shadow?25:81)){
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.distanceBuffer);
+    gl.drawElements(gl.TRIANGLES,this.distanceCount,gl.UNSIGNED_SHORT,0);
+    if(shadow)this.distantShadows++;else this.distantPlayers++;
+    return;
+   }
+   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.indexBuffer);
+  }
+  gl.drawElements(gl.TRIANGLES,mesh.indexCount,mesh.indexType,0);
+ }
  soleOcclusion(actors){
   const r=this.renderer;
   for(const p of actors){
@@ -1309,6 +1371,19 @@ export class MeshyAthletes{
  }
  queueShadows(actors,phase,time){
   if(!this.ready)return false;this.phase=phase;this.frameBones=new Map();this.frameModels.clear();
+  this.distantPlayers=this.distantShadows=0;
+  if(this.fieldMotion&&this.distanceIndices){
+   const gl=this.gl;
+   this.distanceBuffer=gl.createBuffer();
+   if(this.distanceBuffer){
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.distanceBuffer);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,this.distanceIndices,gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.indexBuffer);gl.bindVertexArray(null);
+    this.distanceCount=this.distanceIndices.length;
+   }
+   this.distanceIndices=null;
+  }
   // Resolve both bodies before reaching: opposing hands must use this frame's
   // chest, independent of roster/render order. Reuse the prepared poses below.
   const prepared=new Map();
@@ -1343,7 +1418,7 @@ export class MeshyAthletes{
   // Pose, ground support, ball and labels must use this frame even when the
   // mobile renderer has disabled shadow maps.
   if(!this.renderer.shadowAvailable)return false;
-  this.renderer.queueShadowCaster(lightVP=>{const gl=this.gl;gl.useProgram(this.depthProgram);gl.bindVertexArray(this.vao);gl.uniformMatrix4fv(this.depthUniforms.lightVP,false,lightVP);for(const p of actors){gl.uniform1f(this.depthUniforms.buildMass,this.enhancedUniformMaterials?formationBuild(p):0);gl.uniformMatrix4fv(this.depthUniforms.model,false,this.modelFor(p));gl.uniformMatrix4fv(this.depthUniforms.bones,false,this.frameBones.get(p.index));const mesh=this.geometryFor(p);gl.bindVertexArray(mesh.vao);gl.drawElements(gl.TRIANGLES,mesh.indexCount,mesh.indexType,0)}gl.bindVertexArray(null);return actors.length});return true;
+  this.renderer.queueShadowCaster(lightVP=>{const gl=this.gl;gl.useProgram(this.depthProgram);gl.bindVertexArray(this.vao);gl.uniformMatrix4fv(this.depthUniforms.lightVP,false,lightVP);for(const p of actors){gl.uniform1f(this.depthUniforms.buildMass,this.enhancedUniformMaterials?formationBuild(p):0);gl.uniformMatrix4fv(this.depthUniforms.model,false,this.modelFor(p));gl.uniformMatrix4fv(this.depthUniforms.bones,false,this.frameBones.get(p.index));this.drawPlayerMesh(this.geometryFor(p),p,true)}gl.bindVertexArray(null);return actors.length});return true;
  }
  draw(actors,phase,time){if(!this.ready)return false;this.phase=phase;const gl=this.gl;this.lastStates=actors.map(p=>meshyAnimationState(p,phase));gl.useProgram(this.program);gl.bindVertexArray(this.vao);gl.uniformMatrix4fv(this.uniforms.vp,false,this.renderer.vp);gl.uniform3fv(this.uniforms.eye,this.renderer.eye);for(let i=0;i<3;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,this.textures[i])}gl.uniform1i(this.uniforms.baseMap,0);gl.uniform1i(this.uniforms.normalMap,1);gl.uniform1i(this.uniforms.ormMap,2);gl.uniform1i(this.uniforms.numberMap,3);gl.uniform1i(this.uniforms.enhancedUniformMaterials,this.enhancedUniformMaterials?1:0);gl.uniform1i(this.uniforms.softenRoster,this.softenRoster?1:0);gl.disable(gl.BLEND);gl.depthMask(true);
   // Reuse the field shadow atlas only when this tier rendered it.
@@ -1362,7 +1437,7 @@ export class MeshyAthletes{
    const gear=sanitizeGameGear(p.gameGear);for(const key of Object.keys(gear))gl.uniform4fv(this.uniforms['gear'+key[0].toUpperCase()+key.slice(1)],gearColor(gear[key],p.kitPrimary));const number=this.renderer.textures.get('meshy-number-'+jerseyIdentityKey(p));gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,number||this.textures[0]);gl.uniform1f(this.uniforms.hasNumber,number?1:0);const rgb=value=>[1,3,5].map(i=>parseInt((value||'#000000').slice(i,i+2),16)/255);gl.uniform1f(this.uniforms.customKit,p.kitJersey?1:0);gl.uniform3fv(this.uniforms.kitColor,rgb(p.kitJersey));gl.uniform3fv(this.uniforms.kitTrim,rgb(p.kitTrim));gl.uniform3fv(this.uniforms.kitPrimary,rgb(p.kitPrimary));const model=this.modelFor(p);
    gl.uniform1f(this.uniforms.buildMass,this.enhancedUniformMaterials?formationBuild(p):0);
    const dimensions=p.gameAthlete&&gameAthleteScale(p.gameAthlete);
-   gl.uniformMatrix4fv(this.uniforms.model,false,dimensions?mul(model,scale(dimensions.width,dimensions.height,dimensions.width)):model);gl.uniformMatrix4fv(this.uniforms.bones,false,this.frameBones?.get(p.index)||this.bonesFor(p,phase,time)); gl.uniform1f(this.uniforms.rival,p.team?1:0);gl.uniform1f(this.uniforms.controlled,p.hasBall?1:0);gl.uniform1f(this.uniforms.playerSeed,((p.index*37+p.team*11)%17)/16);const mesh=this.geometryFor(p),authored=mesh===this.runnerMesh;gl.bindVertexArray(mesh.vao);gl.uniform1i(this.uniforms.authoredRunner,authored?1:0);gl.drawElements(gl.TRIANGLES,mesh.indexCount,mesh.indexType,0);if(authored)this.runnerDraws++;this.renderer.drawCalls++}
+   gl.uniformMatrix4fv(this.uniforms.model,false,dimensions?mul(model,scale(dimensions.width,dimensions.height,dimensions.width)):model);gl.uniformMatrix4fv(this.uniforms.bones,false,this.frameBones?.get(p.index)||this.bonesFor(p,phase,time)); gl.uniform1f(this.uniforms.rival,p.team?1:0);gl.uniform1f(this.uniforms.controlled,p.hasBall?1:0);gl.uniform1f(this.uniforms.playerSeed,((p.index*37+p.team*11)%17)/16);const mesh=this.geometryFor(p),authored=mesh===this.runnerMesh;gl.uniform1i(this.uniforms.authoredRunner,authored?1:0);this.drawPlayerMesh(mesh,p);if(authored)this.runnerDraws++;this.renderer.drawCalls++}
   this.frameBones=null;gl.bindVertexArray(null);
   this.fieldCharacterDraws=0;
   if(chosen)this.fieldCharacterDraws=this.fieldCharacter.draw(this.modelFor(chosen),custom.joint,!chosen.fallen&&chosen.action!=='hurdle');
@@ -1416,7 +1491,7 @@ export class MeshyAthletes{
   }
   return{center,a,b,hand:carryRight?'right':'left'};
  }
- diagnostics(){return{ready:this.ready,error:this.error,triangles:this.triangles,clips:this.clipNames.length,motionRecipes:Object.keys(FOOTBALL_MOTION_RECIPES).length,motionFamilies:Object.fromEntries(Object.entries(FOOTBALL_MOTION_FAMILIES).map(([family,states])=>[family,states.length])),authenticityPilot:[...AUTHENTICITY_PILOT_STATES],states:[...this.lastStates],bones:this.joints?.length||0,softenRoster:this.softenRoster,rosterJointPolish:this.rosterJointPolish,runnerPrototype:{loaded:Boolean(this.runnerMesh),draws:this.runnerDraws||0,error:this.runnerError||null},asset:ASSET}}
+ diagnostics(){return{ready:this.ready,error:this.error,distantPlayers:this.distantPlayers,distantShadows:this.distantShadows,triangles:this.triangles,clips:this.clipNames.length,motionRecipes:Object.keys(FOOTBALL_MOTION_RECIPES).length,motionFamilies:Object.fromEntries(Object.entries(FOOTBALL_MOTION_FAMILIES).map(([family,states])=>[family,states.length])),authenticityPilot:[...AUTHENTICITY_PILOT_STATES],states:[...this.lastStates],bones:this.joints?.length||0,softenRoster:this.softenRoster,rosterJointPolish:this.rosterJointPolish,runnerPrototype:{loaded:Boolean(this.runnerMesh),draws:this.runnerDraws||0,error:this.runnerError||null},asset:ASSET}}
 }
 
 export function createMeshyAthletes(renderer,options){return new MeshyAthletes(renderer,options)}

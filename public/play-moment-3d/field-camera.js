@@ -52,8 +52,8 @@ export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,designedRun
   const x=mix(qb.x,rb.x,.36+.64*follow);
   const z=rb.z+mix(.9+clamp((qb.z-rb.z)*.3,0,1.3),.24,follow);
   const shoulder=Math.abs(startX)<.1?-pitchSide*3.1:startX-.75;
-  const eye=[mix(shoulder,rb.x-.86-pitchSide*.82,follow),2.12,rb.z-3.8];
-  return {eye,target:[x,1.08,z],fov:55-3*follow};
+  const eye=[mix(shoulder,rb.x-.86-pitchSide*.82,follow),1.79+.27*follow,rb.z-3.68-.12*follow];
+  return {eye,target:[x,1.00+.08*follow,z],fov:52};
  }
  // Frame the motion of both backs from the same shoulder. A fixed QB
  // camera sits directly in the fullback's path in the I formation.
@@ -126,21 +126,25 @@ export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,designedRun
  // instead of letting the near defender cover the tackle from behind.
  const tackler=actors[p.contactWith];
  if(phase==='dead'&&p.fallen&&p.contactRole==='carrier'&&tackler){
-  const a=ease((p.actionT||0)/.72);
+  const a=ease((p.actionT||0)/.64);
   const side=Math.sign(p.actionSide||1),x=mix(p.x,tackler.x,.36),z=mix(p.z,tackler.z,.36);
-  const eye=[x+side*(.85+2.42*a),2.24-.96*fall,z-3.9+2.16*a];
+  const eye=[x+side*(1.2+2.08*a),1.96-1.08*fall,z-3.55+2.2*a];
   const target=[x,.98-.56*fall,z+.18];
   clearSight(eye,target,actors,p);
-  return {eye,target,fov:51-5*fall};
+  return {eye,target,fov:48-4*fall};
  }
  // A low tracking shot opens up during a full sprint. Look through the
  // runner's outside shoulder on a bend, keeping control axes field-relative.
  const run=phase==='run',vx=p.vx||0,vz=p.vz||0;
  const opening=run?ease((Math.hypot(vx,vz)-4.2)/5.4):0;
- const lateral=clamp(vx*.142,-1.02,1.02);
+ // Move outside the runner's shoulder on a sweep so a broken tackle
+ // remains legible. Keep the sightline pointing upfield through a cut.
+ const lateral=clamp(vx*.177,-1.34,1.34);
+ const contact=run&&['break-tackle','stumble','truck'].includes(p.action)
+  ?Math.sin(Math.PI*clamp(p.actionT||0,0,1)):0;
  const lead=run?.078:0,x=p.x+clamp(vx*lead,-.76,.76),z=p.z+clamp(vz*lead,-.7,.76);
- const eye=[x-.86-lateral,2.12-.51*opening-.68*fall,z-3.8+.36*opening];
- const target=[x+.12*lateral,1.05+.06*opening-.60*fall,z+.24];
+ const eye=[x-.84-lateral,1.97-.57*opening-.68*fall-.18*contact,z-3.69+.26*opening+.22*contact];
+ const target=[x+.22*lateral,1.035+.08*opening-.60*fall-.06*contact,z+.24];
  if(run||phase==='dead')clearSight(eye,target,actors,p);
- return {eye,target,fov:phase==='dead'?49:52+3*opening};
+ return {eye,target,fov:phase==='dead'?49:50+4*opening-2*contact};
 }
