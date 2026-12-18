@@ -1,3 +1,4 @@
+import {scoringRun,advanceScorer} from '../public/play-moment-3d/scoring-run.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';import {parseGLB} from '../public/play-moment-3d/meshy-athlete.js';import {MeshyAthletes} from '../public/play-moment-3d/reference-athlete.js';import {mul,point} from '../public/play-moment-3d/renderer.js';
 const f=readFileSync('public/play-moment-3d/assets/reference-helmeted-athlete-v1.glb'),{json,accessor}=parseGLB(f.buffer.slice(f.byteOffset,f.byteOffset+f.byteLength));const rig=Object.create(MeshyAthletes.prototype);rig.parents=new Int16Array(json.nodes.length).fill(-1);json.nodes.forEach((n,i)=>(n.children||[]).forEach(c=>rig.parents[c]=i));rig.namedNodes=Object.fromEntries(json.nodes.map((n,i)=>[n.name,i]));rig.base=json.nodes.map(n=>({t:n.translation||[0,0,0],r:n.rotation||[0,0,0,1],s:n.scale||[1,1,1]}));const skin=json.skins[0];rig.joints=skin.joints;rig.inverseBind=accessor(skin.inverseBindMatrices);for(const k of ['poseStates','handTransforms','supports','frameModels'])rig[k]=new Map();rig.renderer={shadowAvailable:false};rig.ready=true;rig.clips=json.animations.map(a=>{let duration=0;const channels=a.channels.map(c=>{const s=a.samplers[c.sampler],times=accessor(s.input);duration=Math.max(duration,times.at(-1));return{node:c.target.node,path:c.target.path,times,values:accessor(s.output),size:c.target.path==='rotation'?4:3}});return {duration,channels}});
@@ -128,3 +129,31 @@ for(const side of [-1,1]){
  console.log(JSON.stringify({side,hit:jump(run,hit),peak,raise:jump(prior,raised)}));
  assert(jump(run,hit)<.14&&peak<.23&&jump(prior,raised)<.14,'Grip must follow the motion through each transition');
 }
+
+// Play the full catch and stand-up on the shipped skeleton, on each sideline.
+for(const side of [-1,1]){
+ const p={index:6,team:0,role:'RB',heading:0,x:12*side,z:111,vx:0,vz:7,
+  highPoint:{side:-side,reach:1,turn:1},hasBall:true,moving:true,distance:4};
+ const finish=scoringRun(p,true);
+ rig.poseStates.clear();
+ let prior,peak=0;
+ for(let i=1;i<=185;i++){
+  advanceScorer(p,finish,1/60);
+  rig.queueShadows([p],'dead',i/60);
+  const b=rig.ballAnchor(p,'dead');
+  const hands=rig.handTransforms.get(p.index),m=rig.modelFor(p);
+  const pos=k=>[...mul(m,hands[k])].slice(12,15);
+  const jump=prior?Math.hypot(...b.center.map((v,k)=>v-prior[k])):0;
+  prior=b.center;
+  if(i>60)peak=Math.max(peak,jump);
+  assert(Math.min(b.a[1],b.b[1])>.115);
+  if(i===80){
+   assert(pos(side>0?'right':'left')[1]<.15,'Free hand should post on the turf');
+   assert(b.center[1]>.48,'Ball must stay in the opposite arm');
+  }
+  if(i===100)assert(pos('chest')[1]>.65&&pos('chest')[1]<1,'Pause on one knee before standing');
+  if(i===140)assert(pos('chest')[1]>1.15);
+ }
+ assert(peak<.085,'Catch recovery should not jerk the football');
+}
+console.log('PASS both scoring shoulders, hand support, knee and continuous grip');

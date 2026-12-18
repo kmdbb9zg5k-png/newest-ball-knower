@@ -197,7 +197,7 @@ export function touchdownCameraTravel(eye,target,desiredEye,desiredTarget,dt){
  * continue to use the authoritative 60 Hz simulation coordinates. */
 export function interpolatePresentation(previous,current,alpha,out={}){
  const motion=out.motion;Object.assign(out,current);if(!previous)return out;const t=clamp(alpha,0,1);
- for(const key of['x','z','vx','vz','distance','throwT'])if(Number.isFinite(previous[key])&&Number.isFinite(current[key]))out[key]=previous[key]+(current[key]-previous[key])*t;
+ for(const key of['x','z','vx','vz','distance','throwT','scoreRise'])if(Number.isFinite(previous[key])&&Number.isFinite(current[key]))out[key]=previous[key]+(current[key]-previous[key])*t;
  out.heading=previous.heading+Math.atan2(Math.sin(current.heading-previous.heading),Math.cos(current.heading-previous.heading))*t;
  if(previous.action===current.action)out.actionT=previous.actionT+(current.actionT-previous.actionT)*t;
  if(previous.motion&&current.motion){out.motion=Object.assign(motion&&motion!==current.motion?motion:{},current.motion);for(const key of['speed','run','turn','gait','stridePhase','fall','block','vx','vz','acceleration','lean','bank'])if(Number.isFinite(previous.motion[key])&&Number.isFinite(current.motion[key]))out.motion[key]=previous.motion[key]+(current.motion[key]-previous.motion[key])*t;}
@@ -971,7 +971,7 @@ function coverage(dt){
     support.forEach((p,i)=>{
      p.disengage=null;p.wasBlocking=false;p.recoveryWatch=null;
      // Gather on the far shoulder and leave the landing lane clear.
-     const travel=finish.dive?finish.distance:0;
+     const travel=(finish.dive||finish.stride)?finish.distance:0;
      const x=carrier.x+Math.sin(finish.heading)*travel,z=carrier.z+Math.cos(finish.heading)*travel;
      p.celebrateTarget={x:clamp(x-finish.side*(i===1?2.65:1.5),-25.5,25.5),z:clamp(z+(i-1)*1.85,110,118)};
     });

@@ -10,6 +10,8 @@ const CONTACT_FALL_TIMING={
 
 // Reach and establish contact before taking either athlete off his feet.
 export function contactFallProgress(p){
+ // The shoulder clears first, followed by a kneeling hold and leg drive.
+ if(p.scoreDive&&p.scoreRise)return 1-.56*smooth(p.scoreRise/.41)-.44*smooth((p.scoreRise-.48)/.52);
  if(p.action==='get-up')return 1-smooth(p.actionT||0);
  if(!p.fallen)return 0;
  if(!/tackle|hit|gang|wrap|slide|dive|pancake/.test(p.action||''))return 1;

@@ -628,7 +628,7 @@ export class MeshyAthletes{
   this.rotate(locals,'mixamorig:Spine2',0,1,0,side*(variant==='drag-down'?.24:.10)*drive);
   this.rotate(locals,'mixamorig:Spine2',0,0,1,side*.12*Math.sin(t*Math.PI));
   this.rotate(locals,'mixamorig:Head',1,0,0,-.12*fall);
-  const rise=p.scoreRecovering?1-t:0;
+  const rise=p.scoreRise||0;
   if(this.fieldMotion){
    // The defender drives through one shoulder while the ball carrier folds
    // away. Load the outside leg, then release it as the hip reaches the grass.
@@ -639,6 +639,11 @@ export class MeshyAthletes{
     this.rotate(locals,'mixamorig:Spine2',0,1,0,side*squeeze*(tackler?.14:-.19));
     this.rotate(locals,'mixamorig:Head',1,0,0,-.12*squeeze);
    }else if(rise){
+    // Unroll onto the supporting hand before shifting weight onto the feet.
+    const stand=smooth((rise-.48)/.52),brace=smooth(rise/.42);
+    locals[hips].t[1]=this.base[hips].t[1]-(finish.load+finish.drop-.31*brace)*(1-stand);
+    locals[hips].r=quatMul(axisQuat(0,0,1,finish.roll*(1-smooth(rise/.29))),
+     quatMul(axisQuat(1,0,0,(finish.pitch-.99*brace)*(1-stand)),this.base[hips].r));
     this.rotate(locals,'mixamorig:Spine',1,0,0,.42*Math.sin(Math.PI*rise));
     this.rotate(locals,'mixamorig:Spine2',0,1,0,-side*.22*Math.sin(Math.PI*rise));
    }
@@ -653,9 +658,11 @@ export class MeshyAthletes{
     const air=p.scoreRecovering?0:Math.sin(Math.PI*clamp((t-.13)/.7,0,1));
     target[1]+=air*(sign===side?.21:.09);
     if(rise){
-     const load=Math.sin(Math.PI*rise);
-     target[2]+=(sign===side?.36:-.14)*load;
-     target[0]+=sign*.085*load;
+     const plant=smooth((rise-.045)/.36),stand=smooth((rise-.48)/.52);
+     const planted=sign===side;
+     target[2]=planted?-.83+1.17*plant-.18*stand:-.83+.18*plant+.49*stand;
+     target[1]=.075+(planted?.04*(1-plant)+.1*Math.sin(Math.PI*plant):0);
+     target[0]=sign*(.27-.08*stand);
     }
    }
    const l1=Math.hypot(...locals[this.namedNodes['mixamorig:'+kneeName]].t),l2=Math.hypot(...locals[this.namedNodes['mixamorig:'+footName]].t),delta=target.map((v,i)=>v-hip[i]),length=Math.hypot(...delta)||1,axis=delta.map(v=>v/length),d=clamp(length,.05,l1+l2-.001),along=(l1*l1-l2*l2+d*d)/(2*d),height=Math.sqrt(Math.max(0,l1*l1-along*along));
@@ -716,7 +723,7 @@ export class MeshyAthletes{
    // Secure the catch against the chest, roll onto the outside shoulder,
    // then post the free hand while coming up on the opposite knee.
    const t=p.actionT,side=p.actionSide||1;
-   const tuck=smooth((t-.10)/.57),rise=p.scoreRecovering?1-t:0;
+   const rise=p.scoreRise||0,tuck=smooth((t-.10)/.57)*(1-smooth((rise-.60)/.40));
    const ribs=pointFromMatrix(this.worldPose(locals,this.namedNodes['mixamorig:Spine2']));
    const hips=pointFromMatrix(this.worldPose(locals,this.joints[0]));
    const chest=lerpArray(ribs,hips,.18*tuck);
@@ -1022,8 +1029,10 @@ export class MeshyAthletes{
    lift+=.115*load*load;
   }
   if(p.scoreDive&&!p.scoreRecovering){
-   const air=clamp((p.actionT-.13)/.69,0,1);
-   lift=.29*4*air*(1-air)+.115*(p.highPoint?.reach||0)**2;
+   // The reach is already airborne. Trace one arc to the shoulder impact.
+   const launch=p.scoreLaunch||0;
+   const air=launch?clamp(p.actionT/.82,0,1):clamp((p.actionT-.13)/.69,0,1);
+   lift=(1-air)*(launch+(.29-launch*.5)*4*air);
   }
   if(p.action==='break-tackle')roll+=(p.actionSide||1)*.18*Math.sin((p.actionT||0)*Math.PI);if(p.action==='miss')pitch+=.34*Math.sin((p.actionT||0)*Math.PI);if(p.engaged)pitch+=.11;if(p.reactionT>0)roll+=(p.reactionSide||1)*.12*Math.sin(clamp(p.reactionT,0,1)*Math.PI);
   const body=contactBodyPose(p),articulated=p.fallen&&p.contactRole,fall=articulated?0:body.pitch,fallRoll=articulated?0:body.roll;
@@ -1121,7 +1130,9 @@ export class MeshyAthletes{
    const side=p.actionSide||1,inside=side>0?left:right,grip=between(left,right,.5);
    // While the free hand posts, the ball remains in the other arm.
    const roll=p.scoreRecovering?1:smooth((p.actionT-.29)/.45);
-   const center=between(grip,inside,.48*roll);
+   // Follow the carrying hand all the way while the other palm is on the turf.
+   const post=smooth(((p.scoreRise||0)-.025)/.19)*(1-smooth(((p.scoreRise||0)-.40)/.4));
+   const center=between(grip,inside,.48*roll+.52*post);
    center[1]=Math.max(.165,center[1]+.018*roll);
    const across=[Math.cos(p.heading),0,-Math.sin(p.heading)];
    const axis=normal([0,0,0],between(normal(right,left),across,roll));

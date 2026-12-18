@@ -105,3 +105,16 @@ for(const sign of [-1,1]){
 }
 console.log('PASS HB wheel route, mirrored lob, high catch, tuck and landing');
 console.log('PASS field camera preferences, snap and pitch tracking, four viewport sizes, goal-line momentum and recovery');
+
+for(const side of [-1,1]){
+ const back={x:side*12,z:111,vx:0,vz:7,index:6,heading:0,distance:16,hasBall:true};
+ const finish=scoringRun(back,true);
+ assert(finish.stride&&!finish.dive);
+ for(let i=0;i<150;i++){
+  advanceScorer(back,finish,1/60);
+  assert(!back.fallen&&back.z>=111&&back.z<=118);
+ }
+ assert(back.z>114&&!back.moving&&back.action==='celebrate');
+ assert(!scoringRun({...back,x:25*side,vx:5*side,vz:7},true).stride);
+}
+console.log('PASS routine wheel touchdowns stay upright and respect the sideline');
