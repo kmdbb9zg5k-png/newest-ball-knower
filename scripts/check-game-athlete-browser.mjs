@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { Renderer } from '../public/play-moment-3d/renderer.js';
 import { mockCharacterPurchases } from './character-purchase-fixture.mjs';
 import { practiceAsset, STORE_PRODUCTS } from '../storeCatalog.ts';
 
@@ -10,7 +11,7 @@ await mkdir(output,{recursive:true});
 const server=await preview({preview:{host:'127.0.0.1',port:4194,strictPort:true}});
 const base='http://127.0.0.1:4194';
 let browser;
-const launchBrowser=()=>chromium.launch({args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+const launchBrowser=()=>chromium.launch({executablePath:process.env.BROWSER_PATH,args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
 async function captureFrame(page,path){
   // The hand-stepped WebGL canvas is already painted. Capture its current
   // compositor frame without waiting for an animation-driven repaint.
@@ -93,8 +94,24 @@ try {
       assert.equal(state.athletes.softenRoster,true);
       assert.equal(state.athletes.rosterJointPolish,true);
       const authored=revision==='authored';
-      const drawCount=state.players.filter(p=>p.role==='WR'||p.role==='DB').length;
-      assert.ok(drawCount>0,'The comparison includes receivers and defensive backs');
+      // All 22 players still pose and cast shadows. The close camera omits
+      // offscreen meshes only from the color pass. Reconstruct that frustum
+      // from the stepped play, independently of the actual draw counter.
+      const graphics=await page.evaluate(()=>window.bkGraphicsDiagnostics());
+      assert.equal(state.athletes.states.length,22);
+      assert.equal(graphics.shadowDrawCalls,22);
+      const {width,height}=page.viewportSize();
+      const camera=Object.assign(Object.create(Renderer.prototype),{width,height,fov:graphics.fov});
+      camera.camera(state.camera.eye,state.camera.target);
+      const skills=state.players.filter(p=>p.role==='WR'||p.role==='DB');
+      assert.equal(skills.length,7);
+      const onScreen=p=>p.visible&&p.x>=0&&p.x<width&&p.y>=0&&p.y<height;
+      const drawCount=skills.filter(p=>{
+        const visible=p.hasBall||camera.inView(p.x,1.08,p.z,p.fallen?2.6:2.15);
+        if(onScreen(p.head)||onScreen(p.foot))assert.ok(visible,'Visible player must survive culling');
+        return visible;
+      }).length;
+      if(label==='handoff')assert.ok(drawCount>0&&drawCount<skills.length,'Exercise visible and offscreen skill players');
       assert.deepEqual(state.athletes.runnerPrototype,{loaded:authored,draws:authored?drawCount:0,error:null});
       const match={camera:state.camera,phase:state.phase,positions:state.players.map(({x,z,action})=>[x,z,action])};
       const previous=rosterFrames.get(label);

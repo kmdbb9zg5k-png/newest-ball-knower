@@ -317,7 +317,15 @@ export function makeStadium(r){
   transform:pose(x,y,z,w,h,1),cell,
   tint:[shade*(.92+warm*.13),shade*(.96+warm*.04),shade*(1.06-warm*.14),1]
  }));
- return{draw(){for(const {z,parts}of goalParts){const foreground=z===3?r.eye[2]<z&&r.target[2]>z:r.eye[2]>z&&r.target[2]<z;if(!foreground)for(const p of parts)r.add(...p);}for(const p of staticParts)r.add(...p);if(!art.crowd)for(const p of crowdFallback)r.add(...p);
+ return{draw(){for(const {z,parts}of goalParts){const foreground=z===3?r.eye[2]<z&&r.target[2]>z:r.eye[2]>z&&r.target[2]<z;if(!foreground)for(const p of parts)r.add(...p);}for(const p of staticParts)r.add(...p);
+  if(!art.crowd)for(const p of crowdFallback)r.add(...p);
+  else if(crowdFallback.length){
+   // Loading can fail independently for the stands and sideline. Keep the
+   // sideline bodies (material 2) until their own artwork is available.
+   r.releaseUnusedBatches?.(b=>b.material===0&&['crowd','crowdEnd','crowdHead'].includes(b.shape));
+   crowdFallback.length=0;
+  }
+  if(art.sideline&&staffFallback.length)staffFallback.length=0;
   if(art.crowd)for(const {transform:m,cell,tint}of audience){
    if(r.inView&&!r.inView(m[12],m[13]+.95,m[14],1.85))continue;
    r.add('crowdSprite',m,tint,'crowd-atlas',false,cell,6);

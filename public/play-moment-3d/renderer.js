@@ -232,7 +232,7 @@ export class Renderer{
   // The practice experience always launches at full fidelity. Lower tiers remain
   // internal only so automated fallback checks can still exercise weak hardware.
   this.setQuality('high');
-  if(new URLSearchParams(location.search).has('qa')){window.bkSetGraphicsQualityForQA=tier=>this.setQuality(tier);window.bkGraphicsDiagnostics=()=>({quality:this.quality,shadowAvailable:this.shadowAvailable,shadowSize:this.shadowSize,shadowDrawCalls:this.shadowDrawCalls,drawCalls:this.drawCalls,textureCount:this.textures.size,instanceBytes:[...this.batches.values()].reduce((n,b)=>n+b.data.byteLength,0),geometryCount:this.geometry.size,overflows:this.overflows,eye:this.eye,target:this.target,canvas:[canvas.width,canvas.height]})}
+  if(new URLSearchParams(location.search).has('qa')){window.bkSetGraphicsQualityForQA=tier=>this.setQuality(tier);window.bkGraphicsDiagnostics=()=>({quality:this.quality,shadowAvailable:this.shadowAvailable,shadowSize:this.shadowSize,shadowDrawCalls:this.shadowDrawCalls,drawCalls:this.drawCalls,textureCount:this.textures.size,instanceBytes:[...this.batches.values()].reduce((n,b)=>n+b.data.byteLength,0),geometryCount:this.geometry.size,overflows:this.overflows,eye:this.eye,target:this.target,fov:this.fov||50,canvas:[canvas.width,canvas.height]})}
  }
  texture(name,canvas,repeat=false){
   const gl=this.gl;const previous=this.textures.get(name);if(previous)gl.deleteTexture(previous);
@@ -276,6 +276,16 @@ export class Renderer{
  begin(){for(const b of this.batches.values())b.count=0;this.actorPass=false;this.overflows=0;this.shadowCasters.length=0;}
  lateBegin(){for(const b of this.batches.values())b.count=0;this.actorPass=false;this.overflows=0;}
  queueShadowCaster(draw){if(typeof draw==='function')this.shadowCasters.push(draw)}
+ // A replacement material can retire its temporary batches between frames.
+ // Only the instance buffers and VAOs belong to the batch. Geometry is shared.
+ releaseUnusedBatches(matches){
+  for(const [key,b] of this.batches){
+   if(b.count||!matches(b))continue;
+   this.gl.deleteVertexArray(b.vao);
+   this.gl.deleteBuffer(b.instances);
+   this.batches.delete(key);
+  }
+ }
  add(shape,matrix,color=[1,1,1,1],texture='',unlit=false,shine=0,material=0){
   const actor=Boolean(this.actorPass),blend=texture==='shadow'||texture==='lamp-glow'||texture==='player-glow'||texture==='turf-fx'||texture==='impact-glow'||texture==='stadium-pool';
   if(texture==='turf')material=4;
