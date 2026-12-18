@@ -340,6 +340,16 @@ const scenario = CAMPAIGN[30];
 const storage = { getItem: (key: string) => key.endsWith(token) ? JSON.stringify({ squad, scenario }) : null };
 assert.equal(readLegendsField('?bkLegends=' + token, storage, false), null);
 assert.equal(readLegendsField('?bkLegends=' + token, storage, true)?.squad.lineup[7].id, card);
+const savedDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+try {
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, get() { throw new Error('Storage blocked'); } });
+  assert.equal(readLegendsField('?bkLegends=' + token, undefined, true), null);
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: storage });
+  assert.equal(readLegendsField('?bkLegends=' + token, undefined, true)?.squad.lineup[7].id, card);
+} finally {
+  if (savedDescriptor) Object.defineProperty(globalThis, 'sessionStorage', savedDescriptor);
+  else Reflect.deleteProperty(globalThis, 'sessionStorage');
+}
 const session = fullSession('five-minute', true);
 setLegendsStart(session, scenario);
 assert.equal(session.possession, 'away');

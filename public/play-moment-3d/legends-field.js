@@ -3,6 +3,8 @@ export function readLegendsField(search, storage, embedded) {
   const token = new URLSearchParams(search).get('bkLegends');
   if (!embedded || !token || !/^[\da-f-]{36}$/i.test(token)) return null;
   try {
+    // In a restricted frame even reading the storage property can throw.
+    if (storage === undefined) storage = globalThis.sessionStorage;
     const launch = JSON.parse(storage.getItem('bk-legends-attempt:' + token) ?? 'null');
     if (launch?.squad?.lineup?.length !== 22 || !launch.scenario) return null;
     return { ...launch, token };

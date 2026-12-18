@@ -488,7 +488,7 @@ export function runConceptDirection(runIndex,seconds,runnerX,runnerZ,scrimmageZ,
 export function predictPassDestination(path,startX,startZ,elapsed,duration,speed){const p=travel(path,Math.max(0,elapsed+duration)*speed);return[clamp(startX+p[0],-26.3,26.3),1.6,startZ+p[1]]}
 export async function start(){
  const params=new URLSearchParams(location.search);
- const legends=params.has('bkLegends')?readLegendsField(location.search,sessionStorage,window.parent!==window):null;
+ const legends=params.has('bkLegends')?readLegendsField(location.search,undefined,window.parent!==window):null;
  if(params.has('bkLegends')&&!legends)throw new Error('BK Legends attempt is unavailable');
  const miniConfig=miniGameFromSearch(legends?'?'+new URLSearchParams({
    mode:'five-minute',difficulty:legends.scenario.difficulty,opponent:legends.scenario.opponent
