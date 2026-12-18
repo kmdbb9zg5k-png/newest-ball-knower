@@ -112,3 +112,54 @@ export function tossBall(release,track,progress){
  const end=[x-.24*track.side,1.38,z+.18];
  return [mix(release[0],end[0],t),mix(release[1],end[1],t)+.54*4*t*(1-t),mix(release[2],end[2],t)];
 }
+
+// Short thumb movements feather the pace through a gap. Full deflection and
+// digital input get the same top speed. Reject center drift before normalizing.
+export function stickPace(radius){
+ if(radius<.12)return 0;
+ return .32+.68*ease((radius-.12)/.76);
+}
+
+// A planted power step and an airborne stride have limited steering. Preserve
+// the incoming travel direction until the runner pushes off, then return
+// control progressively. A jump is never a free displacement past a tackler.
+export function driveStep(move,t,vx,vz,limit){
+ const air=move.action==='hurdle';
+ const speed=Math.hypot(move.vx,move.vz);
+ const unit=speed>.35?[move.vx/speed,move.vz/speed]:[move.fx,move.fz];
+ const bend=air?.07:.32;
+ const x=mix(unit[0],move.fx,bend),z=mix(unit[1],move.fz,bend);
+ const load=ease(t/(air?.2:.28)),recover=ease((t-(air?.64:.48))/(air?.32:.45));
+ const peak=Math.min(limit,Math.max(air?3.8:3.1,speed+(air?.55:1.04)));
+ const scale=peak/Math.max(.01,Math.hypot(x,z));
+ const outX=mix(mix(move.vx,x*scale,load),vx,recover);
+ const outZ=mix(mix(move.vz,z*scale,load),vz,recover);
+ const cap=Math.min(1,limit/Math.max(.01,Math.hypot(outX,outZ)));
+ return {vx:outX*cap,vz:outZ*cap};
+}
+
+// Far-side handoffs share the snap clock with the toss but bend behind the
+// quarterback. Fade the bend to zero velocity at both ends of the path.
+export function crossBackTrack(start,target,snapTime,duration,guide){
+ const dx=target[0]-start[0];
+ if(start[0]*target[0]>=0||Math.abs(dx)<5)return null;
+ return {start,target,snapTime,pickup:snapTime+.88*duration,
+  velocity:[guide.x*4.6,guide.z*4.6]};
+}
+
+export function crossBackStride(track,time){
+ const point=tossStride(track,time);
+ const t=clamp(time/track.pickup);
+ point[1]-=Math.sin(Math.PI*t)**2;
+ return point;
+}
+
+// Keep the running lane intact. As the back crosses a tight mesh the
+// quarterback opens a shoulder instead of letting the two torsos intersect.
+export function exchangePocket(x,z,runner,side){
+ const dx=x-runner[0],dz=z-runner[1],gap=Math.hypot(dx,dz);
+ if(gap>=.79)return [x,z];
+ const radius=.76+.03*ease((gap-.68)/.11);
+ if(gap<.001)return [runner[0]-side*radius,runner[1]];
+ return [runner[0]+dx*radius/gap,runner[1]+dz*radius/gap];
+}

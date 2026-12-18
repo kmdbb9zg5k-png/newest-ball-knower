@@ -1,6 +1,6 @@
 import{stadiumCorners,stadiumDetails}from'./stadium-architecture.js?v=stadium-finish-36';
 import{installSceneMaterials}from'./scene-materials.js?v=reference-scene-31';
-import{pose,mul,rx,rz,translate,scale,segment,hex}from'./renderer.js?v=football-foundation-44';
+import{pose,segment,hex}from'./renderer.js?v=football-foundation-44';
 import{installNightStadium}from'./night-stadium.js';
 const C=hex;
 function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return[c,c.getContext('2d')]}
@@ -182,6 +182,34 @@ function endLineCamera(x,z,add){
  };
 }
 
+// Local X is the viewer's right along the wall, local Z points down the
+// panel. Put the image in front of the concrete, whichever side is visible.
+export function panelMatrix(x,y,z,rightX,rightZ,w,h){
+ return new Float32Array([rightX*w,0,rightZ*w,0,-rightZ,0,rightX,0,0,-h,0,0,x,y,z,1]);
+}
+
+// Paint the whole repeat once. The graphic and the chase light share the
+// original 2048 × 128 ribbon allocation on all four sides of the stadium.
+function ribbonArt(){
+ const [art,c]=canvas(2048,128);
+ const wash=c.createLinearGradient(0,0,0,128);
+ wash.addColorStop(0,'#3888aa');wash.addColorStop(.32,'#115375');
+ wash.addColorStop(1,'#0b2e47');c.fillStyle=wash;c.fillRect(0,0,2048,128);
+ c.fillStyle='#85e0ff';c.fillRect(0,0,2048,4);c.fillRect(0,124,2048,4);
+ c.font='italic 900 90px Arial';c.textAlign='center';c.textBaseline='middle';
+ for(const x of [0,1024]){
+  c.fillStyle='#f6f7e9';c.fillText('BALL KNOWER',x+497,68,652);
+  for(const s of [-1,1])for(let k=0;k<3;k++){
+   const start=x+512+s*(358+53*k);
+   c.fillStyle=['#ffdb77','#f2ae4b','#60b5d2'][k];
+   c.beginPath();c.moveTo(start,64);c.lineTo(start+s*32,7);
+   c.lineTo(start+s*70,7);c.lineTo(start+s*38,64);
+   c.lineTo(start+s*70,121);c.lineTo(start+s*32,121);c.closePath();c.fill();
+  }
+ }
+ return art;
+}
+
 export function makeStadium(r){
  const art=installSceneMaterials(r),fans=[],staffSprites=[],staffFallback=[],crowdFallback=[],staticParts=[],goalParts=[],lamps=[];let crowdGeometry=false;const add=(...args)=>(crowdGeometry?crowdFallback:staticParts).push(args);
  seed=31;
@@ -198,7 +226,7 @@ export function makeStadium(r){
  const [dust,dc]=canvas(96,96),dustGlow=dc.createRadialGradient(48,48,2,48,48,46);dustGlow.addColorStop(0,'rgba(255,247,210,.82)');dustGlow.addColorStop(.26,'rgba(196,166,103,.48)');dustGlow.addColorStop(1,'rgba(124,96,54,0)');dc.fillStyle=dustGlow;dc.fillRect(0,0,96,96);for(let i=0;i<28;i++){dc.fillStyle=`rgba(255,239,190,${.12+random()*.28})`;dc.beginPath();dc.arc(18+random()*60,18+random()*60,.7+random()*2.2,0,Math.PI*2);dc.fill()}r.texture('turf-fx',dust);
  const [impact,ic]=canvas(128,128),impactGlow=ic.createRadialGradient(64,64,0,64,64,64);impactGlow.addColorStop(0,'rgba(255,244,187,.86)');impactGlow.addColorStop(.14,'rgba(255,199,78,.46)');impactGlow.addColorStop(.42,'rgba(243,132,40,.12)');impactGlow.addColorStop(1,'rgba(225,102,26,0)');ic.fillStyle=impactGlow;ic.fillRect(0,0,128,128);r.texture('impact-glow',impact);
  const [pool,pc]=canvas(128,128),poolGlow=pc.createRadialGradient(64,64,1,64,64,64);poolGlow.addColorStop(0,'rgba(224,238,242,.24)');poolGlow.addColorStop(.45,'rgba(176,207,220,.095)');poolGlow.addColorStop(1,'rgba(115,160,184,0)');pc.fillStyle=poolGlow;pc.fillRect(0,0,128,128);r.texture('stadium-pool',pool);
- const [ribbon,rc]=canvas(128,2048),ribbonGradient=rc.createLinearGradient(0,0,128,0);ribbonGradient.addColorStop(0,'#07111a');ribbonGradient.addColorStop(.48,'#233843');ribbonGradient.addColorStop(1,'#07111a');rc.fillStyle=ribbonGradient;rc.fillRect(0,0,128,2048);for(let y=0;y<2048;y+=128){const hot=(y/128)%3===0;rc.fillStyle=hot?'#d7b966':'#6f93a7';rc.fillRect(18,y+16,92,5);rc.fillStyle=hot?'#745e2f':'#263f51';rc.fillRect(30,y+34,68,44);rc.fillStyle='#e8edf0';for(let x=37;x<93;x+=14)rc.fillRect(x,y+46,5,18);rc.fillStyle='#0b151e';rc.fillRect(18,y+96,92,3)}r.texture('led-ribbon',ribbon);
+ r.texture('led-ribbon',ribbonArt());
  add('cube',pose(0,-.22,60,88,.4,148),C('#222e31'));
  add('plane',pose(0,.01,60,53.333,1,120),[1,1,1,1],'turf');
  // The turf receives the scene lights directly; no pale light-pool decals.
@@ -214,13 +242,14 @@ export function makeStadium(r){
    }
   }
   add('cube',pose(side*46,12,60,2,2,140),C('#142330'));
-  for(let z=10;z<120;z+=22){let m=mul(translate(side*31.9,1.08,z),mul(rz(side*Math.PI/2),scale(1.45,1,14)));add('plane',m,[1,1,1,1],'banner',true)}
+  for(let z=6;z<120;z+=12)add('plane',panelMatrix(side*29.97,.86,z,0,side,11.8,1.44),[1,1,1,1],'banner',true);
   // Crisp sideline border and floodlight banks outside the regulation field.
   add('plane',pose(side*27.2,.014,60,.44,1,120),C('#d5d5ca'));
-  for(const z of[22,62,102]){
-   const x=side*40.5;
-   add('cube',pose(x,16.5,z,.45,.8,4.0),C('#202c34'));
-   for(let k=0;k<6;k++)add('cube',pose(x-side*.26,16.5,z-1.65+k*.66,.045,.55,.43),C('#f3ecdb'),'',true);
+  for(const z of[10,30,50,70,90,110]){
+   const x=side*43.80;
+   add('cube',pose(x,16.5,z,.45,1.01,4.25),C('#202c34'));
+   for(const sign of [-1,1])add('cylinder',segment([x,16.7,z+sign*1.7],[side*44.85,17.95,z+sign*1.7],.055),C('#667985'));
+   for(let k=0;k<6;k++)for(const row of [-.2,.2])add('cube',pose(x-side*.26,16.5+row,z-1.65+k*.66,.045,.32,.51),C('#effbff'),'',true);
    lamps.push([x-side*.35,16.5,z]);
   }
   // Sideline benches and practice staff silhouettes, outside the playing field.
@@ -278,6 +307,33 @@ export function makeStadium(r){
   crowdGeometry=true;add('crowdEnd',pose(x,y+.48,z,.26,.76,.24),C(shirt));add('crowdHead',pose(x,y+.88,z,.12,.15,.12),C('#9c775a'));crowdGeometry=false;
  });
  stadiumDetails(add);
+ // Front-of-bowl safety pads sit ahead of the first row and behind the TV
+ // crews. The end-zone tunnel stays open along the middle eight yards.
+ for(const end of [-1,1]){
+  const z=60+end*64.05;
+  for(const side of [-1,1]){
+   add('cube',pose(side*15.6,.88,z,23,1.73,.32),C('#102437'));
+   add('plane',panelMatrix(side*15.6,.88,z-end*.18,-end,0,12,1.46),[1,1,1,1],'banner',true);
+   add('cube',pose(side*15.6,1.73,z,23,.062,.35),C('#bba373'),'',true);
+   for(const x of [5.5,7,8.5,22.7,24.2,25.7]){
+    const sign=side*end;
+    const stripe=panelMatrix(side*x,.87,z-end*.18,-end,0,.63,1.54);
+    stripe[8]=sign*end*.57;
+    add('plane',stripe,C(x===7||x===24.2?'#c29d56':'#335e76'),'',true);
+   }
+  }
+ }
+ // Aisle step lights and handrails separate the lower sections in side views.
+ for(const side of [-1,1])for(let aisle=8.5;aisle<124;aisle+=18){
+  const z=aisle*.96+.21;
+  add('cylinder',segment([side*32.65,2.30,z],[side*44.6,11.64,z],.046),C('#94a8b0'));
+  for(let row=0;row<13;row+=3){
+   const x=side*(33+row*.95),y=1.5+row*.74;
+   add('cube',pose(x-side*.598,y-.05,z,.045,.085,.88),C('#edc877'),'',true);
+   add('cylinder',segment([x,y,z],[x,y+1.08,z],.035),C('#6a899a'));
+  }
+ }
+
  // Break up rows with small seat gaps and avoid repeating the same face nearby.
  // These groups also account for alternate atlas poses of the same spectator.
  const identities=[0,1,2,3,4,5,1,6,1,0,7,1,2,3,5,4],recent=[];
@@ -323,6 +379,14 @@ export function makeStadium(r){
   s[0]+=side*((i%3)*.30+random()*.18);s[2]+=(random()-.5)*1.15;s[3]=1.92+random()*.23;
   s[4]=cell+(random()>.5?.25:0);s[5]=.91+random()*.15;s[6]=.90+random()*.17;
  }
+ // Substitutes stand in pairs at the edge of each bench. Keep the narrow
+ // team area and the space behind the goal line clear of the live ball.
+ for(const side of [-1,1])for(let i=0;i<24;i++){
+  if(i%6===3)continue;
+  const z=26.5+3*i+(i%3-.9)*.14;
+  const playerCell=side<0?(i*5)%8:8+i%4;
+  staffSprites.push([side*(27.93+.25*(i%2)),0,z,1.94+.05*(i%4),playerCell,.98,.95]);
+ }
  // Goal posts, with actual vertical scale.
  for(const z of[3,117]){
   const start=staticParts.length;
@@ -336,12 +400,29 @@ export function makeStadium(r){
   add('cube',pose(x,23,z,5,1.8,.32),C('#3d515f'));lamps.push([x,23,z-.28]);
   for(let j=0;j<6;j++)add('cube',pose(x-2+j*.8,23,z-.2,.54,1.1,.08),C('#f6f3dd'),'',true);
  }
- // Upper-deck lights, ribbon boards and rails frame the field without a sky image.
+ // A continuous light ribbon, with illuminated boxes and steel mullions.
  for(const side of[-1,1]){
-  const ribbonMatrix=mul(translate(side*45.66,12.95,60),mul(rz(side*Math.PI/2),scale(.42,1,69)));add('plane',ribbonMatrix,[1,1,1,.96],'led-ribbon',true);
-  add('cube',pose(side*46,11.8,60,.12,.14,139),C('#b18d4e'),'',true);
+  for(let i=0;i<6;i++){
+   add('plane',panelMatrix(side*43.9,12.79,10+i*20,0,side,20,1.30),[1,1,1,1],'led-ribbon',true);
+  }
+  add('cube',pose(side*44.1,12.79,60,.30,1.59,120),C('#071828'));
+  for(let i=0;i<24;i++){
+   const z=2.5+i*5;
+   add('cube',pose(side*45.80,15.2,z,.08,2.94,4.76),C(i%5===2?'#5f655f':i%3===0?'#173345':'#214453'),'',true);
+   add('cube',pose(side*45.71,16.34,z,.08,.10,4.74),C(i%5===2?'#ffedc5':'#9bbaca'),'',true);
+   for(const offset of [-1.18,1.18])add('cube',pose(side*45.66,15.2,z+offset,.10,2.96,.055),C('#162330'));
+  }
+  // Under-canopy light strip on brackets above the suites.
+  add('cube',pose(side*44.4,17.52,60,.41,.15,120),C('#c9eaff'),'',true);
+  add('cube',pose(side*44.4,17.15,60,.25,.10,120),C('#334b5b'));
   add('cylinder',segment([side*30,1.9,-3],[side*30,1.9,123],.045),C('#86929b'));
   for(let z=0;z<=120;z+=4)add('cylinder',segment([side*30,.8,z],[side*30,1.9,z],.035),C('#68747e'));
+  // Leave the center video board unobstructed.
+  for(const sign of [-1,1]){
+   const z=60+side*78;
+   add('cube',pose(sign*27,12.77,z,26.8,1.58,.28),C('#0c1925'));
+   add('plane',panelMatrix(sign*27,12.77,z-side*.17,-side,0,26.8,1.32),[1,1,1,1],'led-ribbon',true);
+  }
  }
  for(const end of[-11,131]){
   const face=end<0?1:-1;
@@ -350,7 +431,7 @@ export function makeStadium(r){
   for(const x of[-23,23]){
    add('cylinder',segment([x,5,end],[x,17,end],.11),C('#344454'));
    add('cube',pose(x,17,end,5.5,1.3,.6),C('#203141'));
-   for(let k=0;k<8;k++)add('cube',pose(x-2.4+k*.68,17,end+face*.34,.46,.93,.045),C('#f3f5f0'),'',true);
+   for(let k=0;k<8;k++)add('cube',pose(x-2.4+k*.68,17,end+face*.34,.46,.93,.045),C('#e8faff'),'',true);
    lamps.push([x,17,end+face*.4]);
   }
  }
@@ -359,6 +440,12 @@ export function makeStadium(r){
  // Keep the operators behind the end line and well clear of the tunnel.
  const cameras=[];
  for(const z of [-1.55,121.55])for(const x of [-19,-8,8,19])cameras.push(endLineCamera(x,z,add));
+ // Reuse conservative bounds for static railings, boxes and floodlights.
+ // Instance buffers only receive objects on the visible side of the bowl.
+ const radii=staticParts.map(([shape,m])=>{
+  const x=Math.hypot(m[0],m[1],m[2]),y=Math.hypot(m[4],m[5],m[6]),z=Math.hypot(m[8],m[9],m[10]);
+  return shape==='cylinder'?Math.hypot(Math.max(x,z),y*.5):(x+y+z)*.5;
+ });
  const bench=staffSprites.map(([x,y,z,h,cell,width,shade],i)=>({
   x,y,z,cell,delay:.08+(i%7)*.051,person:pose(x,y,z,h*width,h,1),shadow:pose(x,.016,z,.7,1,.55),
   tint:[shade,shade,shade,1]
@@ -376,7 +463,11 @@ export function makeStadium(r){
   // Keep staff clear until the play resets, including while the runner is down.
   const running=(phase==='run'||phase==='dead')&&!r.reducedCrowdMotion;
   for(const camera of cameras)camera(r,ballX,ballZ);
-  for(const {z,parts}of goalParts){const foreground=z===3?r.eye[2]<z&&r.target[2]>z:r.eye[2]>z&&r.target[2]<z;if(!foreground)for(const p of parts)r.add(...p);}for(const p of staticParts)r.add(...p);
+  for(const {z,parts}of goalParts){const foreground=z===3?r.eye[2]<z&&r.target[2]>z:r.eye[2]>z&&r.target[2]<z;if(!foreground)for(const p of parts)r.add(...p);}
+  for(let i=0;i<staticParts.length;i++){
+   const part=staticParts[i],m=part[1];
+   if(!r.inView||r.inView(m[12],m[13],m[14],radii[i]))r.add(...part);
+  }
   if(!art.crowd)for(const p of crowdFallback)r.add(...p);
   else if(crowdFallback.length){
    // Loading can fail independently for the stands and sideline. Keep the
@@ -403,5 +494,10 @@ export function makeStadium(r){
    r.add('crowdSprite',person,tint,'sideline-atlas',false,cell,6);
    r.add('plane',shadow,shadowTint,'shadow',true);
   }else for(const p of staffFallback)r.add(...p);
-  for(const pos of lamps){r.glow(pos,9,[.69,.82,1,.25]);r.glow(pos,2.25,[1,.97,.87,.61]);}},parts:staticParts.length};
+  for(const pos of lamps){
+   if(r.inView&&!r.inView(...pos,12))continue;
+   r.glow(pos,21,[.52,.77,1,.34]);
+   r.glow(pos,9,[.70,.86,1,.55],.33);
+   r.glow(pos,14,[.72,.90,1,.38],.046);
+  }},parts:staticParts.length};
 }

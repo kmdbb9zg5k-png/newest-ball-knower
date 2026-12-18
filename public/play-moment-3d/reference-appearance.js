@@ -84,6 +84,31 @@ export function referenceRunPhase(player){
  return ((phase%1)+1)%1;
 }
 
+// Add mass where a football build carries it. Leave the head, hands, feet,
+// and the joint origins intact. The same mesh serves both teams and passes.
+const buildByRole=Object.freeze({OL:1,DL:.94,LB:.52,TE:.38,RB:.19,QB:0,WR:-.14,DB:-.09});
+export function formationBuild(player){
+ if(player.gameAthlete)return 0;
+ return buildByRole[player.role]??0;
+}
+
+export function footballBuildOffsets(positions,bodyVertices){
+ const deltas=new Float32Array(positions.length);
+ for(let i=0;i<bodyVertices;i++){
+  const at=3*i,x=positions[at],y=positions[at+1],z=positions[at+2],side=Math.abs(x);
+  if(y<=.48||y>=1.45)continue;
+  const core=(1-smooth(.195,.25,side))*smooth(.74,.91,y)*(1-smooth(1.25,1.38,y));
+  const belt=1-smooth(.04,.26,Math.abs(y-1.02));
+  const pads=smooth(.064,.25,side)*smooth(1.16,1.31,y)*(1-smooth(1.39,1.45,y));
+  const quad=smooth(.48,.59,y)*(1-smooth(.73,.89,y))*(1-smooth(.204,.232,side));
+  // Extra depth at the abdomen, broad upper back and rounded thigh pads.
+  deltas[at]=x*(core*(.095+.09*belt)+pads*.05)+(side-.105)*Math.sign(x)*quad*.15;
+  deltas[at+1]=-pads*smooth(.19,.29,side)*.012;
+  deltas[at+2]=z*(core*(.125+.14*belt)+pads*.13+quad*.16);
+ }
+ return deltas;
+}
+
 // Bone membership prevents equipment leaking onto the torso or helmet.
 export function referenceGearRegions(positions,joints,weights,names,bodyVertices){
  const arms=new Float32Array(positions.length/3*4),feet=new Float32Array(positions.length/3);

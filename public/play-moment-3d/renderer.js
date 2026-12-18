@@ -46,7 +46,7 @@ precision highp float;
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec2 uv;
 layout(location=3) in mat4 model;layout(location=7) in vec4 color;layout(location=8) in float shine;
 uniform mat4 vp;uniform mat4 lightVP;uniform vec3 eye;uniform highp int material;uniform float sceneTime;uniform float crowdCheer;
-out vec3 world;out vec3 normal;out vec3 local;out vec2 tex;out vec4 tint;out float gloss;out vec4 lightSpace;
+out vec3 world;out vec3 normal;out vec3 local;out vec2 tex;out vec4 tint;flat out float gloss;out vec4 lightSpace;
 void main(){vec4 w=model*vec4(p,1.);
  if(material==6){vec3 forward=normalize(vec3(eye.x-model[3].x,0.,eye.z-model[3].z)),right=vec3(forward.z,0.,-forward.x);w=vec4(model[3].xyz+right*p.x*length(model[0].xyz)+vec3(0.,p.y*length(model[1].xyz),0.),1.);}
  if(material==6){float seed=dot(model[3].xz,vec2(1.71,3.19));w.x+=sin(sceneTime*1.15+seed)*.025*p.y*p.y;w.y+=sin(sceneTime*1.7+seed*2.)*.012*p.y;
@@ -55,12 +55,18 @@ void main(){vec4 w=model*vec4(p,1.);
   w.y+=crowdCheer*smoothstep(.4,1.3,model[3].y)*jump*.21*p.y;
  }
  world=w.xyz;local=p;
+ // A few seated spectators lift a lit phone. Compute its slow pulse just once
+ // per corner, never per covered pixel. Staff and the reduced-motion path stay still.
+ if(material==6&&model[3].y>1.&&sceneTime>0.){
+  float seat=fract(sin(dot(model[3].xz,vec2(2.137,9.333)))*3267.78);
+  if(seat>.943)local.z=smoothstep(.52,.94,sin(sceneTime*(.8+seat)+seat*573.));
+ }
  vec3 sq=vec3(dot(model[0].xyz,model[0].xyz),dot(model[1].xyz,model[1].xyz),dot(model[2].xyz,model[2].xyz));
  normal=normalize(mat3(model)*(n/max(sq,vec3(.00001))));tex=uv;tint=color;gloss=shine;lightSpace=lightVP*w;gl_Position=vp*w;}`;
 const fragment=`#version 300 es
 precision highp float;
-in vec3 world;in vec3 normal;in vec3 local;in vec2 tex;in vec4 tint;in float gloss;in vec4 lightSpace;
-uniform vec3 eye;uniform sampler2D image;uniform sampler2D shadowMap;uniform sampler2D turfDetail;uniform int hasTurfDetail;
+in vec3 world;in vec3 normal;in vec3 local;in vec2 tex;in vec4 tint;flat in float gloss;in vec4 lightSpace;
+uniform float sceneTime;uniform float crowdCheer;uniform vec3 eye;uniform sampler2D image;uniform sampler2D shadowMap;uniform sampler2D turfDetail;uniform int hasTurfDetail;
 uniform int textured;uniform int unlit;uniform highp int material;uniform int useShadow;uniform float shadowTexel;
 out vec4 outputColor;
 const vec3 KEY=vec3(-.48,.82,-.31);
@@ -78,20 +84,39 @@ vec3 film(vec3 v){return clamp((v*(2.51*v+.03))/(v*(2.43*v+.59)+.14),0.,1.);}
 void main(){
  vec4 base=tint;
  if(material==6){
+  // flat gloss preserves integer atlas IDs. Perspective rounding could
+  // otherwise move pixels into the adjacent row or mirror the wrong side.
   vec2 cell=vec2(mod(floor(gloss+.5),4.),floor(gloss/4.));
   vec2 crowdUV=vec2(fract(gloss)>.1?1.-tex.x:tex.x,tex.y);
   vec2 atlasUV=(cell+clamp(crowdUV,vec2(.006),vec2(.994)))*.25;
   base*=texture(image,atlasUV);if(base.a<.48)discard;
-  float depth=smoothstep(28.,155.,distance(eye,world));
+  float distanceToEye=distance(eye,world),depth=smoothstep(19.,148.,distanceToEye);
   vec3 crowd=pow(base.rgb,vec3(2.2));
   crowd=mix(crowd,vec3(dot(crowd,vec3(.2126,.7152,.0722))),.24);
-  float bank=.78+.22*cos(world.z*.42+world.y*.23)*cos(world.x*.30);
-  crowd*=mix(.88,.45,depth)*bank;
-  crowd=mix(crowd,vec3(.052,.064,.083),smoothstep(9.,58.,distance(eye,world))*.21);
-  crowd=mix(crowd,vec3(.006,.012,.021),depth*.29);
+  // Cool canopy spill and reflected light from the field separate the tiers.
+  float aisle=cos(world.z*.314)*cos(world.x*.26);
+  float overhead=smoothstep(3.,10.,world.y)*(1.-smoothstep(16.,23.,world.y));
+  float bank=.90+.21*aisle+.16*overhead;
+  crowd*=mix(1.14,.62,depth)*bank*mix(vec3(1.03,.99,.94),vec3(.84,1.,1.31),overhead);
+  crowd+=vec3(.003,.009,.016)*overhead;
+  crowd=mix(crowd,vec3(.041,.069,.102),smoothstep(8.,80.,distanceToEye)*.24);
+  // Pinpoint lens highlights are anchored to the atlas, not screen pixels.
+  if(local.z>0.){
+   vec2 d=(crowdUV-vec2(.43,.32))*vec2(1.,1.1);
+   crowd+=vec3(.71,.91,1.)*(local.z/(1.+dot(d,d)*670.));
+  }
   outputColor=vec4(pow(film(crowd),vec3(1./2.2)),1.);return;
  }
  if(textured==1)base*=texture(image,tex);if(base.a<.012)discard;
+ if(material==7){
+  // An emissive ribbon, steady during ordinary downs. A soft gold chase
+  // follows the touchdown reaction. No texture redraw or new render pass.
+  float band=fract(tex.x*2.-sceneTime*.57);
+  float chase=crowdCheer*(1.-smoothstep(.02,.38,abs(band-.5)));
+  vec3 panel=base.rgb+vec3(.41,.23,.034)*chase;
+  outputColor=vec4(mix(panel,vec3(.18,.29,.41),.21*smoothstep(23.,122.,distance(eye,world))),1.);
+  return;
+ }
  if(unlit==1){outputColor=base;return;}
  vec3 albedo=pow(max(base.rgb,vec3(0.)),vec3(2.2));vec3 N=normalize(normal),V=normalize(eye-world);
  // Cloth and skin stay matte; helmet/visor clearcoat responds to the light banks.
@@ -118,11 +143,11 @@ void main(){
  float grassMask=0.;
  if(material==4)grassMask=(1.-smoothstep(.82,.96,base.r/max(base.g,.001)))*smoothstep(.19,.27,base.g);
  if(material==4&&hasTurfDetail==1){
-  vec2 grassUV=world.xz*.38;
+  vec2 grassUV=world.xz*.19;
   vec3 detail=texture(turfDetail,grassUV).rgb;
   vec3 luma=vec3(.2126,.7152,.0722);
   float fiber=dot(detail,luma);
-  float contrast=clamp((fiber-.36)*1.15,-.24,.23);
+  float contrast=clamp((fiber-.36)*1.58,-.34,.32);
   albedo*=1.+contrast*grassMask;
   float dx=dot(texture(turfDetail,grassUV+vec2(.001,0.)).rgb,luma)-fiber;
   float dz=dot(texture(turfDetail,grassUV+vec2(0.,.001)).rgb,luma)-fiber;
@@ -172,10 +197,20 @@ void main(){
   // Blend strips cut in opposite directions with subtle wear along the hashes.
   float mow=smoothstep(-.13,.13,sin(world.z*.6283185));
   float wear=sin(world.x*1.8+sin(world.z*2.8))*.042+sin(world.z*3.3)*.032;
-  vec3 daylight=mix(vec3(.85,.63,.97),vec3(.94,.75,1.06),mow);
+  vec3 daylight=mix(vec3(.76,.58,1.01),vec3(1.01,.83,1.17),mow);
   float closeGrain=1.-smoothstep(2.,13.,distance(eye,world));
-  float fine=hash(floor(world.xz*vec2(178.,123.)));
-  rgb*=mix(vec3(1.),daylight*(1.+wear+(fine-.5)*.38*closeGrain),grassMask);
+  // Shorter, flattened pile along the hashes. Broad patches of worn grass
+  // break up the regular chalk without aliasing fine noise into the distance.
+  float lane=1.-smoothstep(.7,4.8,abs(abs(world.x)-3.1));
+  float wearPatch=.5+.5*sin(world.x*.81+sin(world.z*.47))*sin(world.z*1.5+world.x*.9);
+  vec3 tread=mix(vec3(1.),vec3(1.24,.95,.82),lane*wearPatch*.63);
+  float grain=hash(floor(world.xz*vec2(122.,78.)));
+  float nearGrain=closeGrain*(1.-smoothstep(.035,.17,fwidth(world.z)));
+  rgb*=mix(vec3(1.),daylight*tread*(1.+wear+(grain-.5)*.24*nearGrain),grassMask);
+  // Fine chalk and end-zone paint follow the same pile as the field.
+  rgb*=1.+(1.-grassMask)*(grain-.5)*.34*nearGrain;
+  float pool=.5+.5*cos(world.z*.15708)*cos(world.x*.182);
+  rgb*=mix(vec3(.91,.94,.99),vec3(1.12,1.10,1.05),pool);
   rgb*=mix(.76,1.,lit);
   float grazing=pow(1.-max(dot(N,V),0.),3.);
   float dew=pow(max(dot(N,normalize(L1+V)),0.),30.);
@@ -184,16 +219,54 @@ void main(){
  float groundFill=smoothstep(0.,.72,world.y);if(material>0&&material!=4)rgb*=mix(.68,1.,groundFill);
  // Grounded ambient occlusion gives feet, equipment and stadium seams weight.
  float contactAO=1.-(1.-smoothstep(.02,.52,world.y))*(1.-abs(N.y))*.22;rgb*=contactAO;
- float fog=smoothstep(18.,95.,distance(eye,world));rgb=mix(rgb,vec3(.044,.059,.084),fog*.50);
+ float fog=smoothstep(14.,100.,distance(eye,world));
+ rgb=mix(rgb,vec3(.034,.065,.105),fog*(material==4?.32:.52));
  outputColor=vec4(pow(film(rgb*1.12),vec3(1./2.2)),base.a);
 }`;
+// Keep the key shadow anchored to light-space texels as the tracking camera
+// moves. Rounding the target in world yards makes edges crawl during pans.
+export function stadiumShadowMatrix(target,size){
+ const direction=norm([-.48,.82,-.31]),focus=[target[0],0,target[2]];
+ const m=mul(orthographic(33),view(focus.map((v,i)=>v+direction[i]*65),focus));
+ const units=size*.5;
+ for(const k of [12,13])m[k]=Math.round(m[k]*units)/units;
+ return m;
+}
+
 const skyVertex=`#version 300 es
-precision highp float;out vec2 uv;
-void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));uv=p;gl_Position=vec4(p*2.-1.,0.,1.);}`;
+precision highp float;
+uniform mat4 vp;
+out vec3 ray;
+void main(){
+ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2))*2.-1.;
+ // Reconstruct the camera's world ray at the triangle vertices. Stars, haze
+ // and the moon now stay in the sky when the camera pans, zooms or tilts.
+ mat4 rows=transpose(vp);
+ vec3 horiz=rows[0].xyz,vert=rows[1].xyz;
+ ray=rows[3].xyz+p.x*horiz/dot(horiz,horiz)+p.y*vert/dot(vert,vert);
+ gl_Position=vec4(p,0.,1.);
+}`;
 const skyFragment=`#version 300 es
-precision highp float;in vec2 uv;out vec4 outputColor;
+precision highp float;
+in vec3 ray;
+out vec4 outputColor;
 float skyHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-void main(){float y=clamp(uv.y,0.,1.),horizon=pow(1.-y,3.2);vec3 sky=mix(vec3(.020,.032,.058),vec3(.068,.096,.145),horizon);sky+=vec3(.050,.071,.095)*exp(-pow((y-.12)*5.1,2.));vec2 cells=floor(uv*vec2(340.,190.));float star=step(.9970,skyHash(cells))*smoothstep(.46,.05,length(fract(uv*vec2(340.,190.))-.5))*smoothstep(.18,.44,y);sky+=vec3(.61,.70,.82)*star;float cloud=(sin(uv.x*18.+uv.y*7.)+sin(uv.x*31.-uv.y*11.)+sin(uv.x*9.-uv.y*4.))*.36;sky+=vec3(.021,.030,.046)*smoothstep(.48,1.,cloud)*smoothstep(.18,.65,y);vec2 moonP=(uv-vec2(.78,.73))*vec2(1.78,1.);float moon=1.-smoothstep(.027,.035,length(moonP));float moonHalo=exp(-length(moonP)*24.);sky+=vec3(.70,.77,.82)*(moon*.78+moonHalo*.055);float stadiumGlow=exp(-pow((y-.055)*10.,2.));sky+=vec3(.035,.060,.086)*stadiumGlow;vec2 p=uv*2.-1.;sky*=1.-clamp(dot(p,p)*.105,0.,.30);outputColor=vec4(sky,1.);}`;
+void main(){
+ vec3 dir=normalize(ray);
+ float h=max(dir.y,0.);
+ vec2 uv=dir.xz/(1.+h);
+ float haze=exp(-5.*h);
+ vec3 sky=mix(vec3(.022,.034,.084),vec3(.132,.216,.308),haze);
+ vec2 starGrid=uv*257.;
+ float star=step(.998,skyHash(floor(starGrid)))*(1.-smoothstep(.02,.41,length(fract(starGrid)-.5)));
+ sky+=vec3(.42,.53,.66)*star*smoothstep(.27,.63,h);
+ float cloud=sin(uv.x*21.+uv.y*7.)+sin(uv.x*32.-uv.y*14.)+sin(uv.x*11.-uv.y*4.);
+ sky+=vec3(.017,.024,.042)*smoothstep(.75,2.6,cloud);
+ vec3 moon=normalize(vec3(.36,.34,.91));
+ float separation=distance(dir,moon);
+ sky+=vec3(.74,.84,.96)*((1.-smoothstep(.009,.012,separation))+.21*exp(-separation*20.));
+ outputColor=vec4(sky,1.);
+}`;
 const depthVertex=`#version 300 es
 precision highp float;layout(location=0)in vec3 p;layout(location=3)in mat4 model;uniform mat4 lightVP;
 void main(){gl_Position=lightVP*model*vec4(p,1.);}`;
@@ -218,7 +291,7 @@ export class Renderer{
   this.shadowTexture=null;this.shadowBuffer=null;this.shadowAvailable=false;this.shadowSize=0;this.quality='high';this.overflows=0;this.shadowCasters=[];
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=true;showGameFailure(document,'graphics');});
   this.program=program(gl,vertex,fragment);this.depthProgram=program(gl,depthVertex,depthFragment);
-  this.skyProgram=program(gl,skyVertex,skyFragment);this.skyVao=gl.createVertexArray();
+  this.skyProgram=program(gl,skyVertex,skyFragment);this.skyVao=gl.createVertexArray();this.skyVP=gl.getUniformLocation(this.skyProgram,'vp');
   this.uniforms=Object.fromEntries(['vp','eye','image','textured','unlit','lightVP','shadowMap','useShadow','shadowTexel','material','turfDetail','hasTurfDetail','sceneTime','crowdCheer'].map(k=>[k,gl.getUniformLocation(this.program,k)]));
   this.reducedCrowdMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches||false;
   this.depthUniform=gl.getUniformLocation(this.depthProgram,'lightVP');
@@ -289,6 +362,7 @@ export class Renderer{
  add(shape,matrix,color=[1,1,1,1],texture='',unlit=false,shine=0,material=0){
   const actor=Boolean(this.actorPass),blend=texture==='shadow'||texture==='lamp-glow'||texture==='player-glow'||texture==='turf-fx'||texture==='impact-glow'||texture==='stadium-pool';
   if(texture==='turf')material=4;
+  if(texture==='led-ribbon')material=7;
   const key=[shape,texture,unlit,actor,material].join('|');let b=this.batches.get(key);
   if(!b){const gl=this.gl,g=this.shapes[shape];if(!g)throw new Error('Unknown geometry: '+shape);
    b={count:0,capacity:32,data:new Float32Array(21*32),shape,texture,unlit,actor,material,blend,vao:gl.createVertexArray(),instances:gl.createBuffer(),indices:g.ix.length};
@@ -305,9 +379,9 @@ export class Renderer{
   if(b.count>=b.capacity){b.capacity=Math.min(8192,b.capacity*2);const data=new Float32Array(21*b.capacity);data.set(b.data);b.data=data;this.gl.bindBuffer(this.gl.ARRAY_BUFFER,b.instances);this.gl.bufferData(this.gl.ARRAY_BUFFER,b.data.byteLength,this.gl.DYNAMIC_DRAW)}
   const i=b.count++*21;b.data.set(matrix,i);b.data.set(color,i+16);b.data[i+20]=shine;
  }
- glow(position,size,color=[.7,.84,1,.2]){
+ glow(position,size,color=[.7,.84,1,.2],aspect=1){
   const forward=norm(this.eye.map((v,i)=>v-position[i])),right=norm(cross([0,1,0],forward)),up=cross(forward,right);
-  const m=new Float32Array([right[0]*size,right[1]*size,right[2]*size,0,forward[0],forward[1],forward[2],0,up[0]*size,up[1]*size,up[2]*size,0,...position,1]);
+  const m=new Float32Array([right[0]*size,right[1]*size,right[2]*size,0,forward[0],forward[1],forward[2],0,up[0]*size*aspect,up[1]*size*aspect,up[2]*size*aspect,0,...position,1]);
   this.add('plane',m,color,'lamp-glow',true);
  }
  draw(){
@@ -315,8 +389,7 @@ export class Renderer{
   for(const b of active){gl.bindBuffer(gl.ARRAY_BUFFER,b.instances);gl.bufferSubData(gl.ARRAY_BUFFER,0,b.data.subarray(0,b.count*21));}
   this.shadowDrawCalls=0;
   if(this.shadowAvailable){
-   const focus=[Math.round(this.target[0]*2)/2,0,Math.round(this.target[2]*2)/2],L=norm([-.48,.82,-.31]);
-   this.lightVP=mul(orthographic(33),view(focus.map((v,i)=>v+L[i]*65),focus));
+   this.lightVP=stadiumShadowMatrix(this.target,this.shadowSize);
    gl.bindFramebuffer(gl.FRAMEBUFFER,this.shadowBuffer);gl.viewport(0,0,this.shadowSize,this.shadowSize);gl.disable(gl.BLEND);gl.depthMask(true);gl.clear(gl.DEPTH_BUFFER_BIT);
    gl.useProgram(this.depthProgram);gl.uniformMatrix4fv(this.depthUniform,false,this.lightVP);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.1,1.2);
    // Only articulated solid athlete geometry casts; number panels/crowd never do.
@@ -325,7 +398,7 @@ export class Renderer{
    gl.disable(gl.POLYGON_OFFSET_FILL);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   }
   gl.viewport(0,0,this.canvas.width,this.canvas.height);gl.depthMask(true);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.depthMask(false);gl.useProgram(this.skyProgram);gl.bindVertexArray(this.skyVao);gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);
+  gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.depthMask(false);gl.useProgram(this.skyProgram);gl.uniformMatrix4fv(this.skyVP,false,this.vp);gl.bindVertexArray(this.skyVao);gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);
   gl.useProgram(this.program);gl.uniform1f(this.uniforms.sceneTime,this.reducedCrowdMotion?0:(this.sceneTime||0));gl.uniform1f(this.uniforms.crowdCheer,this.reducedCrowdMotion?0:(this.crowdCheer||0));gl.uniformMatrix4fv(this.uniforms.vp,false,this.vp);gl.uniformMatrix4fv(this.uniforms.lightVP,false,this.lightVP);gl.uniform3fv(this.uniforms.eye,this.eye);
   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.shadowAvailable?this.shadowTexture:this.neutralShadow);gl.uniform1i(this.uniforms.shadowMap,1);gl.uniform1i(this.uniforms.useShadow,this.shadowAvailable?1:0);gl.uniform1f(this.uniforms.shadowTexel,this.shadowSize?1/this.shadowSize:1);
   gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.textures.get('turf-detail')||this.neutralShadow);gl.uniform1i(this.uniforms.turfDetail,2);gl.uniform1i(this.uniforms.hasTurfDetail,this.textures.has('turf-detail')?1:0);

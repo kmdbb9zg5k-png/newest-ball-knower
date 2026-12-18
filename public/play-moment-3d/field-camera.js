@@ -42,7 +42,7 @@ function clearSight(eye,aim,actors,ignore){
  eye[1]+=obstruction*1.56;
 }
 
-export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,pitchSide=0,exchange,flight,finish,fall=0}){
+export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,designedRun=false,pitchSide=0,exchange,flight,finish,fall=0}){
  const qb=actors[snapReceiver],rb=actors[6];
  if(pitchSide&&(phase==='pre'||phase==='snap'||phase==='handoff')){
   // Frame both ends of the pitch. Keep the lens behind the deepest back,
@@ -54,6 +54,21 @@ export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,pitchSide=0
   const shoulder=Math.abs(startX)<.1?-pitchSide*3.1:startX-.75;
   const eye=[mix(shoulder,rb.x-.86-pitchSide*.82,follow),2.12,rb.z-3.8];
   return {eye,target:[x,1.08,z],fov:55-3*follow};
+ }
+ // Frame the motion of both backs from the same shoulder. A fixed QB
+ // camera sits directly in the fullback's path in the I formation.
+ if(designedRun&&snapReceiver!==6&&(phase==='pre'||phase==='snap'||phase==='handoff')){
+  const start=exchange?.rbStart?.[0]??rb.x;
+  const side=start>.1?1:-1;
+  const t=phase==='handoff'?ease((rb.actionT-.2)/.78):0;
+  const depth=clamp((qb.z-rb.z)*.32,0,1);
+  const x=mix(qb.x,rb.x,.36+.64*t);
+  const z=mix(rb.z+1+depth*.86,rb.z+.28,t);
+  const shoulder=side*mix(2.9,1.05,t);
+  const eye=[x+shoulder,1.93+.36*depth,rb.z-3.34-.46*t];
+  const target=[x,1.12,z];
+  clearSight(eye,target,actors,rb);
+  return {eye,target,fov:54-2*t};
  }
  if(phase==='pre'||phase==='snap'){
   // Keep the weak shoulder open to see the snap and the first step.
@@ -118,9 +133,14 @@ export function fieldLevelFrame({phase,actors,carrier,snapReceiver=5,pitchSide=0
   clearSight(eye,target,actors,p);
   return {eye,target,fov:51-5*fall};
  }
- const lead=phase==='run'?.066:0,x=p.x+clamp((p.vx||0)*lead,-.7,.7),z=p.z+clamp((p.vz||0)*lead,-.7,.7);
- const pursuit=clamp((p.vx||0)*.17,-1.12,1.12);
- const eye=[x-.86-pursuit,2.12-.68*fall,z-3.8],target=[x,1.05-.60*fall,z+.24];
- if(phase==='run'||phase==='dead')clearSight(eye,target,actors,p);
- return {eye,target,fov:phase==='dead'?49:52};
+ // A low tracking shot opens up during a full sprint. Look through the
+ // runner's outside shoulder on a bend, keeping control axes field-relative.
+ const run=phase==='run',vx=p.vx||0,vz=p.vz||0;
+ const opening=run?ease((Math.hypot(vx,vz)-4.2)/5.4):0;
+ const lateral=clamp(vx*.142,-1.02,1.02);
+ const lead=run?.078:0,x=p.x+clamp(vx*lead,-.76,.76),z=p.z+clamp(vz*lead,-.7,.76);
+ const eye=[x-.86-lateral,2.12-.51*opening-.68*fall,z-3.8+.36*opening];
+ const target=[x+.12*lateral,1.05+.06*opening-.60*fall,z+.24];
+ if(run||phase==='dead')clearSight(eye,target,actors,p);
+ return {eye,target,fov:phase==='dead'?49:52+3*opening};
 }

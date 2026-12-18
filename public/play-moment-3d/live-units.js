@@ -1,3 +1,4 @@
+import {canWrap} from './field-contact.js';
 import {pursuitLane} from './pursuit-lanes.js?v=full-game-review-56';
 import {snapExchange} from './snap-motion.js?v=motion-contact-55';
 import {contactFallProgress,updateContactTarget,handoffRunnerPoint,handoffBall} from './contact-motion.js?v=tackle-drive-61';
@@ -18,6 +19,7 @@ const pathPoint=(path,d)=>routePoint(path,d,false);
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /** On-field defense and kick returns. Actors/rendering are shared with offense. */
 export function createLiveUnits({config, getActors, inputVector, onResult, onSimulate, onStatus, defenseTimeout, getDefenseTimeout, getAspect=()=>2, random=Math.random}) {
+ const soloContact=['two-minute','five-minute'].includes(config.mode)&&!config.legendsTitle&&!inMiniChallenge();
  const projectPressureReads=config.mode==='five-minute'&&['pro','all-pro'].includes(config.level.id)&&!config.legendsTitle&&!inMiniChallenge();
  let aimPointer=null,aimInput=[0,0];
  let state=null, call=DEFENSE_PLAYS[0],formation='4–3', art=false,press=0,shift=0,paused=false;
@@ -150,7 +152,7 @@ export function createLiveUnits({config, getActors, inputVector, onResult, onSim
    p.vx=pair.nx*push;p.vz=pair.nz*push;p.x+=(x-p.x)*Math.min(1,dt*20);p.z+=(z-p.z)*Math.min(1,dt*20);p.distance+=Math.abs(push)*dt;p.moving=Math.abs(push)>.1;p.engaged=true;p.engagedWith=sign<0?rusher.index:blocker.index;p.blockStyle=style;p.heading=Math.atan2(pair.nx,pair.nz)+(sign>0?Math.PI:0);
   }
  }
- function tackle(hit=false,automatic=false){if(!state||state.time<state.cooldown||!['run','pass'].includes(state.stage))return;const a=getActors(),p=a[state.controlled],runner=a[state.carrier];if(p.index<11||p.fallen||p.engaged||p===runner)return;if(automatic&&distance(p,runner)>1.22)return;state.cooldown=state.time+(hit?1.2:.6);if(distance(p,runner)>(hit?2:1.65)){p.action='miss';p.actionT=0;p.fallen=false;state.recoverPlayer=p.index;state.recoverStarted=state.time;state.recover=state.time+.55;return;}
+ function tackle(hit=false,automatic=false){if(!state||state.time<state.cooldown||!['run','pass'].includes(state.stage))return;const a=getActors(),p=a[state.controlled],runner=a[state.carrier];if(p.index<11||p.fallen||p.engaged||p===runner)return;if(automatic&&(soloContact?!canWrap(p,runner,1.22):distance(p,runner)>1.22))return;state.cooldown=state.time+(hit?1.2:.6);if(distance(p,runner)>(hit?2:1.65)){p.action='miss';p.actionT=0;p.fallen=false;state.recoverPlayer=p.index;state.recoverStarted=state.time;state.recover=state.time+.55;return;}
   const good=random()<defensiveTackleChance(p,runner,hit);p.action=hit?'big-hit':'wrap';p.actionT=.3;
   if(good){const fumble=hit&&random()<.06+(p.ratings.tackle-runner.ratings.carrying)*.001;beginTackle(p,runner,hit,{reason:fumble?'FUMBLE RECOVERED':state.stage==='pass'?'SACK':hit?'BIG HIT':'TACKLED',gain:Math.round(runner.z-state.snapZ),ball:clamp(Math.round(runner.z-10),0,100),interception:fumble,sack:state.stage==='pass'});}
   else {p.action='miss';p.actionT=0;p.fallen=false;state.recoverPlayer=p.index;state.recoverStarted=state.time;state.recover=state.time+.55;onStatus?.('MISSED TACKLE');}
@@ -325,7 +327,7 @@ export function createLiveUnits({config, getActors, inputVector, onResult, onSim
    const runner=a[state.carrier],manual=returnKick(state.kind)&&state.kicking==='away';
    if(!manual&&!state.manualMovement&&Math.hypot(...inputVector())<.12&&state.time-(state.manualSelectionAt??-10)>.8){const nearest=nearestDefender(a,runner),current=a[state.controlled];if(current.fallen||distance(current,runner)>10&&distance(a[nearest],runner)+6<distance(current,runner))autoSelect(runner);}
    if(!manual){const nearest=defense.filter(p=>!p.fallen).sort((x,y)=>distance(x,runner)-distance(y,runner))[0];const avoid=nearest&&distance(nearest,runner)<4?(runner.x<nearest.x?-1:1)*3:0;move(runner,clamp(runner.x+avoid,-24,24),runner.z+12,dt,speed(runner)*.92);}
-   for(const p of defense){p.engaged=false;if(p.index===state.controlled||p.fallen)continue;const aim=pursuitRead(p,runner,pursuitLane(p,runner,defense,speed(p)*.98),state.time);move(p,aim.x,aim.z,dt,speed(p)*.98);if(distance(p,runner)<1.15&&state.time>(p.unitContactReady||0)){if(random()<defensiveTackleChance(p,runner)-(state.jukeUntil>state.time?.35:0)){beginTackle(p,runner,false,{reason:'TACKLED',gain:Math.round(runner.z-state.snapZ),ball:clamp(Math.round(runner.z-10),0,100)});return;}p.unitContactReady=state.time+.65;p.action='miss';p.actionT=0;}}
+   for(const p of defense){p.engaged=false;if(p.index===state.controlled||p.fallen)continue;const aim=pursuitRead(p,runner,pursuitLane(p,runner,defense,speed(p)*.98),state.time);move(p,aim.x,aim.z,dt,speed(p)*.98);if((soloContact?canWrap(p,runner,1.22):distance(p,runner)<1.15)&&state.time>(p.unitContactReady||0)){if(random()<defensiveTackleChance(p,runner)-(state.jukeUntil>state.time?.35:0)){beginTackle(p,runner,false,{reason:'TACKLED',gain:Math.round(runner.z-state.snapZ),ball:clamp(Math.round(runner.z-10),0,100)});return;}p.unitContactReady=state.time+.65;p.action='miss';p.actionT=0;}}
    for(const p of offense){if(p===runner)continue;if(p.index===state.releasedQB){if(p.action==='handoff-finish'){p.actionT=clamp((state.time-state.handoffFinishAt)/.48,0,1);if(p.actionT>=1)p.action=null;}move(p,p.x,p.z,dt,0);p.engaged=false;p.engagedWith=null;continue;}const target=defense.filter(d=>!d.fallen&&!d.engaged).sort((x,y)=>distance(x,p)-distance(y,p))[0];if(target){move(p,target.x,target.z-.8,dt,speed(p)*.75);if(distance(p,target)<1.2&&target.index!==state.controlled){engageBlock(p,target,dt,true);}}}
    if(runner.z>=110){finish({reason:'TOUCHDOWN',gain:100-state.ball,ball:100,touchdown:true});return;}
    if(runner.z<=10||Math.abs(runner.x)>=26.4){finish({reason:runner.z<=10?'SAFETY':'OUT OF BOUNDS',safety:runner.z<=10,gain:Math.round(runner.z-state.snapZ),ball:clamp(Math.round(runner.z-10),0,100),out:true});return;}

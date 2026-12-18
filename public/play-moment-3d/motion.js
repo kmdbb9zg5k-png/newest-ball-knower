@@ -56,6 +56,38 @@ export function advanceMotion(p,dt,phase){
  const strideLength=1.65+1.25*smooth((m.speed-2)/3)+.65*smooth((m.speed-7)/3);
  if(!Number.isFinite(m.stridePhase))m.stridePhase=(p.index*.437+(p.team?.271:0))%1;
  m.stridePhase+=distance/strideLength;
+ // Track the pitch or pass in body space. The high-point animation has
+ // its own head turn. Blend the gaze away when the receiver gets possession.
+ if(p.lookTarget||m.lookYaw||m.pitchAim){
+  const look=p.highPoint?null:p.lookTarget;
+  const x=look?look[0]-p.x:0,z=look?look[2]-p.z:0;
+  const yaw=look?Math.atan2(x,z)-(p.heading||0):0;
+  const angle=Math.atan2(Math.sin(yaw),Math.cos(yaw));
+  const pitch=look?Math.atan2(look[1]-1.66,Math.max(.65,Math.hypot(x,z))):0;
+  // Avoid switching shoulders if a trailing ball crosses directly behind.
+  const target=Math.abs(angle)>2.67&&Math.abs(m.lookYaw||0)>.3?Math.sign(m.lookYaw)*1.32:clamp(angle,-1.32,1.32);
+  m.lookYaw=damp(m.lookYaw||0,target,13,dt);
+  m.pitchAim=damp(m.pitchAim||0,clamp(pitch,-.42,.45),12,dt);
+  if(!look&&Math.abs(m.lookYaw)+Math.abs(m.pitchAim)<.001)m.lookYaw=m.pitchAim=0;
+ }
+ // Carry the receiving pocket through the ownership change. Run after
+ // catch gathers quickly. A secure catch holds two hands for longer.
+ if(phase==='run'&&p.hasBall&&!p.fallen){
+  if(m.receiving&&!p.highPoint){
+   m.gather=1;
+   m.gatherTime=p.catchStyle==='secure'?.39:p.catchStyle==='rac'?.23:.29;
+  }else if(m.gather)m.gather=Math.max(0,m.gather-dt/m.gatherTime);
+ }else m.gather=0;
+ m.receiving=p.action==='receive-handoff'||Boolean(p.receiving||p.highPoint?.securing);
+ if(m.receiving){
+  // Carry the last observed reception point forward in runner space. A
+  // lob already reached chest height by the end of the high catch.
+  m.pocket=null;
+  if(p.ballTarget&&!p.highPoint){
+   const x=p.ballTarget[0]-p.x,z=p.ballTarget[2]-p.z,s=Math.sin(p.heading),c=Math.cos(p.heading);
+   m.pocket=[clamp(c*x-s*z,-.42,.42),clamp(p.ballTarget[1],1.02,1.84),clamp(s*x+c*z,.15,.56)];
+  }
+ }else if(!m.gather)m.pocket=null;
  m.fall=damp(m.fall,p.fallen?1:0,10,dt);
  m.catch=damp(m.catch,p.catchT>0?clamp(p.catchT/.20,0,1):0,18,dt);
  if(p.throwT>0&&!m.throwing)m.throwTime=0;
